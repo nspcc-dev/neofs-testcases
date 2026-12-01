@@ -12,6 +12,7 @@ from helpers.utility import get_signature_slice, sign_ecdsa
 from neo3.wallet.wallet import Wallet
 from neofs_testlib.env.env import NodeWallet
 from neofs_testlib.protobuf.generated.container import service_pb2 as container_service_pb2
+from neofs_testlib.protobuf.generated.netmap import service_pb2 as netmap_service_pb2
 from neofs_testlib.protobuf.generated.object import service_pb2 as object_service_pb2
 from neofs_testlib.protobuf.generated.object import types_pb2 as object_types_pb2
 from neofs_testlib.protobuf.generated.refs import types_pb2 as refs_types_pb2
@@ -26,6 +27,8 @@ STATUS_SIGNATURE_VERIFICATION_FAIL = 1026
 STATUS_CONTAINER_NOT_FOUND = 3072
 STATUS_CONTAINER_AWAIT_TIMEOUT = 3075
 REQUEST_LIFETIME_SEC = 300
+# Within NeoFS's 720-epoch SessionService/Create limit while surviving epoch ticks mid-test.
+DEFAULT_SESSION_LIFETIME_EPOCHS = 100
 
 _ResponseT = TypeVar("_ResponseT")
 
@@ -149,6 +152,43 @@ def wait_for_container_via_grpc(
     raise RuntimeError(f"After {attempts * sleep_interval} seconds container has not been persisted{last_status_info}")
 
 
+def get_current_epoch_via_grpc(endpoint: str, wallet: NodeWallet, timeout: float = 10) -> int:
+    public_key, private_key = get_wallet_keys(wallet)
+
+    request = netmap_service_pb2.NetworkInfoRequest()
+    request.body.SetInParent()
+    request.meta_header.version.major = 2
+    request.meta_header.version.minor = 25
+    request.meta_header.ttl = 2
+
+    verify_header = create_verification_header(
+        request.body.SerializeToString(deterministic=True),
+        request.meta_header.SerializeToString(deterministic=True),
+        public_key,
+        private_key,
+    )
+    request.verify_header.CopyFrom(verify_header)
+
+    try:
+        response = call_unary_rpc(
+            endpoint,
+            "/neo.fs.v2.netmap.NetmapService/NetworkInfo",
+            request,
+            netmap_service_pb2.NetworkInfoRequest,
+            netmap_service_pb2.NetworkInfoResponse,
+            timeout=timeout,
+        )
+    except grpc.RpcError as e:
+        raise AssertionError(f"NetmapService NetworkInfo gRPC error: {e}") from e
+
+    status = response.meta_header.status
+    if status.code != STATUS_OK:
+        raise AssertionError(f"NetmapService/NetworkInfo failed: code={status.code} message={status.message!r}")
+    if not response.body.HasField("network_info"):
+        raise AssertionError("NetmapService/NetworkInfo returned an empty network_info body")
+    return response.body.network_info.current_epoch
+
+
 def create_put_request(
     object_id: refs_types_pb2.ObjectID,
     header: object_types_pb2.Header,
@@ -230,7 +270,17 @@ def init_session_token_for_object_put(
 
 
 @allure.step("Create session via SessionService")
-def get_session_token(wallet: NodeWallet, endpoint: str, epoch=1, expiration=1000) -> tuple[bytes, bytes]:
+def get_session_token(
+    wallet: NodeWallet,
+    endpoint: str,
+    epoch: int | None = None,
+    expiration: int | None = None,
+) -> tuple[bytes, bytes]:
+    if epoch is None:
+        epoch = get_current_epoch_via_grpc(endpoint, wallet)
+    if expiration is None:
+        expiration = epoch + DEFAULT_SESSION_LIFETIME_EPOCHS
+
     public_key, private_key = get_wallet_keys(wallet)
 
     session_create_request = session_service_pb2.CreateRequest()
@@ -266,6 +316,10 @@ def get_session_token(wallet: NodeWallet, endpoint: str, epoch=1, expiration=100
         )
         allure.attach(str(session_response), "SessionService Create Response", allure.attachment_type.TEXT)
         logger.info(f"SessionService Create response: {session_response}")
+
+        status = session_response.meta_header.status
+        if status.code != STATUS_OK:
+            raise AssertionError(f"SessionService/Create failed: code={status.code} message={status.message!r}")
 
         return session_response.body.id, session_response.body.session_key
 
@@ -362,26 +416,46 @@ def put_object(
         version.major = 2
         version.minor = 25
 
-        session_id, session_key = get_session_token(wallet, sn_endpoint)
+        current_epoch = get_current_epoch_via_grpc(sn_endpoint, wallet)
+        expiration = current_epoch + DEFAULT_SESSION_LIFETIME_EPOCHS
+
+        session_id, session_key = get_session_token(wallet, sn_endpoint, epoch=current_epoch, expiration=expiration)
 
         header = get_put_object_request_header(
-            owner_id, version, container_id, object_type, payload, oid, homo_hash=homo_hash
+            owner_id,
+            version,
+            container_id,
+            object_type,
+            payload,
+            oid,
+            homo_hash=homo_hash,
+            creation_epoch=current_epoch,
+            expiration_epoch=str(expiration),
         )
 
         object_id = refs_types_pb2.ObjectID()
         object_id.value = hashlib.sha256(header.SerializeToString(deterministic=True)).digest()
 
         session_token = init_session_token_for_object_put(
-            session_id, session_key, wallet, owner_id, container_id, object_id, object_context_verb
+            session_id,
+            session_key,
+            wallet,
+            owner_id,
+            container_id,
+            object_id,
+            object_context_verb,
+            lifetime_exp=expiration,
+            lifetime_nbf=current_epoch,
+            lifetime_iat=current_epoch,
         )
 
         init_request = create_put_request(
-            object_id, header, version, payload, wallet, session_token, object_type, is_init=True
+            object_id, header, version, payload, wallet, session_token, object_type, is_init=True, epoch=current_epoch
         )
         allure.attach(str(init_request), "Init Request", allure.attachment_type.TEXT)
 
         chunk_request = create_put_request(
-            None, None, version, payload, wallet, session_token, object_type, is_init=False
+            None, None, version, payload, wallet, session_token, object_type, is_init=False, epoch=current_epoch
         )
 
         allure.attach(str(chunk_request), "Chunk Request", allure.attachment_type.TEXT)
