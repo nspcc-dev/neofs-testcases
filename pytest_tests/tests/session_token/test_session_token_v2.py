@@ -727,7 +727,7 @@ class TestSessionTokenV2(TestNeofsBase):
                 shell=self.shell,
                 owner_wallet=stranger_wallet,
                 rpc_endpoint=self.neofs_env.sn_rpc,
-                lifetime=30_000,
+                lifetime=600,
                 subjects=[stranger_address],
                 contexts=[f"{cid}:PUT"],
                 origin=forged_origin_path,
