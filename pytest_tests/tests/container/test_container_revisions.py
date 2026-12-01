@@ -122,8 +122,8 @@ class TestContainerRevisions(TestNeofsBase):
         )
         return {obj["id"] for obj in found}
 
-    def _assert_payload(self, wallet: str, cid: str, oid: str, source: str, endpoint: str, xhdr: dict = None) -> None:
-        downloaded = get_object(wallet, cid, oid, self.shell, endpoint, xhdr=xhdr)
+    def _assert_payload(self, wallet: str, cid: str, oid: str, source: str, endpoint: str) -> None:
+        downloaded = get_object(wallet, cid, oid, self.shell, endpoint)
         assert get_file_hash(downloaded) == get_file_hash(source), f"payload of {oid} differs from {source}"
 
     def _reject_pinned_ops(self, wallet: str, cid: str, source: str, requested: int, server: int) -> None:
