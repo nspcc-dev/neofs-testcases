@@ -15,7 +15,6 @@ class NeofsCliObject(CliCommand):
         bearer: Optional[str] = None,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         container_revision: Optional[int] = None,
         shell_timeout: Optional[int] = None,
@@ -32,7 +31,6 @@ class NeofsCliObject(CliCommand):
             session: Filepath to a JSON- or binary-encoded token of the object DELETE session.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             container_revision: Container revision to pin on the request.
                 Omitted, the CLI does not send a revision.
@@ -64,7 +62,6 @@ class NeofsCliObject(CliCommand):
         payload_only: bool = False,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
@@ -90,7 +87,6 @@ class NeofsCliObject(CliCommand):
             session: Filepath to a JSON- or binary-encoded token of the object GET session.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -117,7 +113,6 @@ class NeofsCliObject(CliCommand):
         raw: bool = False,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
@@ -138,7 +133,6 @@ class NeofsCliObject(CliCommand):
             session: Filepath to a JSON- or binary-encoded token of the object HEAD session.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -162,7 +156,6 @@ class NeofsCliObject(CliCommand):
         bearer: Optional[str] = None,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
@@ -180,7 +173,6 @@ class NeofsCliObject(CliCommand):
             session: Filepath to a JSON- or binary-encoded token of the object PUT session.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -210,7 +202,6 @@ class NeofsCliObject(CliCommand):
         notify: Optional[str] = None,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         container_revision: Optional[int] = None,
         shell_timeout: Optional[int] = None,
@@ -237,7 +228,6 @@ class NeofsCliObject(CliCommand):
             session: Filepath to a JSON- or binary-encoded token of the object PUT session.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             container_revision: Container revision to pin on the request.
                 Omitted, the CLI does not send a revision.
@@ -267,7 +257,6 @@ class NeofsCliObject(CliCommand):
         root: bool = False,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         container_revision: Optional[int] = None,
         shell_timeout: Optional[int] = None,
@@ -290,7 +279,6 @@ class NeofsCliObject(CliCommand):
             session: Filepath to a JSON- or binary-encoded token of the object SEARCH session.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             container_revision: Container revision to pin on the request.
                 Omitted, the CLI does not send a revision.

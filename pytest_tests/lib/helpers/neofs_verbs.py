@@ -44,7 +44,6 @@ def get_object_from_random_node(
     neofs_env=None,
     bearer: Optional[str] = None,
     write_object: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     wallet_config: Optional[str] = None,
     no_progress: bool = True,
     session: Optional[str] = None,
@@ -62,7 +61,6 @@ def get_object_from_random_node(
         endpoint: NeoFS endpoint to send request to, appends to `--rpc-endpoint` key
         wallet_config(optional, str): path to the wallet config
         no_progress(optional, bool): do not show progress bar
-        xhdr (optional, dict): Request X-Headers in form of Key=Value
         session (optional, dict): path to a JSON-encoded container session token
     Returns:
         (str): path to downloaded file
@@ -77,7 +75,6 @@ def get_object_from_random_node(
         endpoint,
         bearer,
         write_object,
-        xhdr,
         wallet_config,
         no_progress,
         session,
@@ -125,7 +122,6 @@ def get_object(
     endpoint: str = None,
     bearer: Optional[str] = None,
     write_object: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     wallet_config: Optional[str] = None,
     no_progress: bool = True,
     session: Optional[str] = None,
@@ -146,7 +142,6 @@ def get_object(
         endpoint: NeoFS endpoint to send request to, appends to `--rpc-endpoint` key
         wallet_config(optional, str): path to the wallet config
         no_progress(optional, bool): do not show progress bar
-        xhdr (optional, dict): Request X-Headers in form of Key=Value
         session (optional, dict): path to a JSON-encoded container session token
         timeout (optional, str): CLI operation timeout, e.g. "60s" (CLI default is 15s)
     Returns:
@@ -166,7 +161,6 @@ def get_object(
         file=file_path,
         bearer=bearer,
         no_progress=no_progress,
-        xhdr=xhdr,
         session=session,
         raw=is_raw,
         timeout=timeout,
@@ -188,7 +182,6 @@ def get_object_with_range(
     endpoint: str,
     bearer: Optional[str] = None,
     write_object: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     wallet_config: Optional[str] = None,
     no_progress: bool = True,
     session: Optional[str] = None,
@@ -207,7 +200,6 @@ def get_object_with_range(
         endpoint: NeoFS endpoint to send request to.
         bearer: path to bearer token file.
         write_object: filename to write the range payload to.
-        xhdr: request X-Headers in form of Key=Value.
         wallet_config: path to the wallet config.
         no_progress: do not show progress bar.
         session: path to a JSON-encoded container session token.
@@ -234,7 +226,6 @@ def get_object_with_range(
         file=file_path,
         bearer=bearer,
         no_progress=no_progress,
-        xhdr=xhdr,
         session=session,
         raw=is_raw,
         range=range_cut,
@@ -256,7 +247,6 @@ def get_object_with_extended_range(
     endpoint: str,
     bearer: Optional[str] = None,
     write_object: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     wallet_config: Optional[str] = None,
     no_progress: bool = True,
     session: Optional[str] = None,
@@ -285,7 +275,6 @@ def get_object_with_extended_range(
         endpoint: NeoFS endpoint to send request to.
         bearer: path to bearer token file.
         write_object: filename to write the range payload to.
-        xhdr: request X-Headers in form of Key=Value.
         wallet_config: path to the wallet config.
         no_progress: do not show progress bar.
         session: path to a JSON-encoded container session token.
@@ -312,7 +301,6 @@ def get_object_with_extended_range(
         file=file_path,
         bearer=bearer,
         no_progress=no_progress,
-        xhdr=xhdr,
         session=session,
         raw=is_raw,
         extended_range=extended_range,
@@ -333,7 +321,6 @@ def put_object_to_random_node(
     neofs_env=None,
     bearer: Optional[str] = None,
     attributes: Optional[dict] = None,
-    xhdr: Optional[dict] = None,
     wallet_config: Optional[str] = None,
     lifetime: Optional[int] = None,
     expire_at: Optional[int] = None,
@@ -358,7 +345,6 @@ def put_object_to_random_node(
         expire_at: Last epoch in the life of the object - absolute value.
         expire_at_time: Expiration time in RFC3339. Mutually exclusive with
             ``lifetime`` and ``expire_at``.
-        xhdr: Request X-Headers in form of Key=Value
         session: path to a JSON-encoded container session token
     Returns:
         ID of uploaded Object
@@ -374,7 +360,6 @@ def put_object_to_random_node(
         endpoint,
         bearer,
         attributes,
-        xhdr,
         wallet_config,
         expire_at,
         no_progress,
@@ -393,7 +378,6 @@ def put_object(
     endpoint: str,
     bearer: Optional[str] = None,
     attributes: Optional[dict] = None,
-    xhdr: Optional[dict] = None,
     wallet_config: Optional[str] = None,
     expire_at: Optional[int] = None,
     no_progress: bool = True,
@@ -417,7 +401,6 @@ def put_object(
         wallet_config: path to the wallet config
         no_progress: do not show progress bar
         expire_at: Last epoch in the life of the object
-        xhdr: Request X-Headers in form of Key=Value
         session: path to a JSON-encoded container session token
         lifetime: Lock lifetime - relative to the current epoch.
         expire_at_time: Expiration time in RFC3339. Mutually exclusive with
@@ -438,7 +421,6 @@ def put_object(
         expire_at=expire_at,
         expire_at_time=expire_at_time,
         no_progress=no_progress,
-        xhdr=xhdr,
         session=session,
         timeout=timeout,
         container_revision=container_revision,
@@ -484,7 +466,6 @@ def delete_object(
     endpoint: str = None,
     bearer: str = "",
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     session: Optional[str] = None,
     container_revision: Optional[int] = None,
 ):
@@ -499,7 +480,6 @@ def delete_object(
         bearer: path to Bearer Token file, appends to `--bearer` key
         endpoint: NeoFS endpoint to send request to, appends to `--rpc-endpoint` key
         wallet_config: path to the wallet config
-        xhdr: Request X-Headers in form of Key=Value
         session: path to a JSON-encoded container session token
         container_revision: Container revision to pin on the request.
     Returns:
@@ -513,7 +493,6 @@ def delete_object(
         cid=cid,
         oid=oid,
         bearer=bearer,
-        xhdr=xhdr,
         session=session,
         container_revision=container_revision,
     )
@@ -533,7 +512,6 @@ def get_range(
     endpoint: str = None,
     wallet_config: Optional[str] = None,
     bearer: str = "",
-    xhdr: Optional[dict] = None,
     session: Optional[str] = None,
     is_raw: bool = False,
     complex_object: bool = False,
@@ -550,7 +528,6 @@ def get_range(
         endpoint: NeoFS endpoint to send request to, appends to `--rpc-endpoint` key
         bearer: path to Bearer Token file, appends to `--bearer` key
         wallet_config: path to the wallet config
-        xhdr: Request X-Headers in form of Key=Value
         session: path to a JSON-encoded container session token
     Returns:
         (str, bytes) - path to the file with range content and content of this file as bytes
@@ -566,7 +543,6 @@ def get_range(
         range=range_cut,
         file=range_file_path,
         bearer=bearer,
-        xhdr=xhdr,
         session=session,
         raw=is_raw,
         no_progress=True,
@@ -594,7 +570,6 @@ def lock_object(
     session: Optional[str] = None,
     wallet_config: Optional[str] = None,
     ttl: Optional[int] = None,
-    xhdr: Optional[dict] = None,
 ) -> str:
     """
     Lock object in container.
@@ -611,7 +586,6 @@ def lock_object(
         session: Path to a JSON-encoded container session token.
         ttl: TTL value in request meta header (default 2).
         wallet: WIF (NEP-2) string or path to the wallet or binary key.
-        xhdr: Dict with request X-Headers.
 
     Returns:
         Lock object ID
@@ -627,7 +601,6 @@ def lock_object(
         cid=cid,
         oid=oid,
         bearer=bearer,
-        xhdr=xhdr,
         session=session,
         ttl=ttl,
     )
@@ -702,7 +675,6 @@ def search_object(
     root: bool = False,
     session: Optional[str] = None,
     ttl: Optional[int] = None,
-    xhdr: Optional[dict] = None,
     timeout: Optional[str] = None,
     wallet_config: Optional[str] = None,
     expected_objects_list: Optional[list] = None,
@@ -727,7 +699,6 @@ def search_object(
         session: Filepath to a JSON- or binary-encoded token of the object SEARCH session.
         ttl: TTL value in request meta header (default 2).
         wallet: WIF (NEP-2) string or path to the wallet or binary key.
-        xhdr: Dict with request X-Headers.
         timeout: Timeout for the operation (default 15s).
         expected_objects_list: a list of ObjectIDs to compare found Objects with
         fail_on_assert: fail if expected_objects_list is not matched to the found objects list.
@@ -753,7 +724,6 @@ def search_object(
         root=root,
         session=session,
         ttl=ttl,
-        xhdr=xhdr,
         timeout=timeout,
         container_revision=container_revision,
     )
@@ -783,7 +753,6 @@ def get_netmap_netinfo(
     wallet_config: Optional[str] = None,
     address: Optional[str] = None,
     ttl: Optional[int] = None,
-    xhdr: Optional[dict] = None,
 ) -> dict[str, Any]:
     """
     Get netmap netinfo output from node
@@ -795,7 +764,6 @@ def get_netmap_netinfo(
         address: Address of wallet account
         ttl: TTL value in request meta header (default 2)
         wallet: Path to the wallet or binary key
-        xhdr: Request X-Headers in form of Key=Value
 
     Returns:
         (dict): dict of parsed command output
@@ -807,7 +775,6 @@ def get_netmap_netinfo(
         rpc_endpoint=endpoint,
         address=address,
         ttl=ttl,
-        xhdr=xhdr,
     )
 
     settings = dict()
@@ -840,7 +807,6 @@ def head_object(
     shell: Shell,
     endpoint: str,
     bearer: str = "",
-    xhdr: Optional[dict] = None,
     json_output: bool = True,
     is_raw: bool = False,
     is_direct: bool = False,
@@ -864,7 +830,6 @@ def head_object(
         is_direct(optional, bool): send request directly to the node or not; this flag
                                     turns into `--ttl 1` key
         wallet_config(optional, str): path to the wallet config
-        xhdr (optional, dict): Request X-Headers in form of Key=Value
         session (optional, dict): path to a JSON-encoded container session token
     Returns:
         depending on the `json_output` parameter value, the function returns
@@ -883,7 +848,6 @@ def head_object(
         json_mode=json_output,
         raw=is_raw,
         ttl=1 if is_direct else None,
-        xhdr=xhdr,
         session=session,
     )
 

@@ -23,7 +23,6 @@ def check_full_access_to_container(
     neofs_env: Optional[NeoFSEnv] = None,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
 ):
     if neofs_env:
         endpoint = random.choice(neofs_env.storage_nodes).endpoint
@@ -35,7 +34,6 @@ def check_full_access_to_container(
         neofs_env=neofs_env,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
     )
     assert can_get_head_object(
         wallet=wallet,
@@ -45,7 +43,6 @@ def check_full_access_to_container(
         endpoint=endpoint,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
     )
     assert can_search_object(
         wallet=wallet,
@@ -55,7 +52,6 @@ def check_full_access_to_container(
         endpoint=endpoint,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
     )
     assert can_get_object(
         wallet=wallet,
@@ -66,7 +62,6 @@ def check_full_access_to_container(
         neofs_env=neofs_env,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
     )
     assert can_delete_object(
         wallet=wallet,
@@ -76,7 +71,6 @@ def check_full_access_to_container(
         endpoint=endpoint,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
     )
 
 
@@ -89,7 +83,6 @@ def check_no_access_to_container(
     neofs_env: Optional[NeoFSEnv] = None,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     expected_error: str = OBJECT_ACCESS_DENIED,
 ):
     if neofs_env:
@@ -102,7 +95,6 @@ def check_no_access_to_container(
         neofs_env=neofs_env,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
         expected_error=expected_error,
     )
     assert not can_get_head_object(
@@ -113,7 +105,6 @@ def check_no_access_to_container(
         endpoint=endpoint,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
         expected_error=expected_error,
     )
     assert not can_search_object(
@@ -124,7 +115,6 @@ def check_no_access_to_container(
         endpoint=endpoint,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
         expected_error=expected_error,
     )
     assert not can_get_object(
@@ -136,7 +126,6 @@ def check_no_access_to_container(
         neofs_env=neofs_env,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
         expected_error=expected_error,
     )
     assert not can_delete_object(
@@ -147,7 +136,6 @@ def check_no_access_to_container(
         endpoint=endpoint,
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
         expected_error=expected_error,
     )
 
@@ -163,7 +151,6 @@ def check_custom_access_to_container(
     ignore_operations: Optional[List[EACLOperation]] = None,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
 ):
     if neofs_env:
         endpoint = random.choice(neofs_env.storage_nodes).endpoint
@@ -179,16 +166,11 @@ def check_custom_access_to_container(
             neofs_env=neofs_env,
             bearer=bearer,
             wallet_config=wallet_config,
-            xhdr=xhdr,
         )
     if EACLOperation.HEAD.value not in ignore_operations:
-        checks[EACLOperation.HEAD.value] = can_get_head_object(
-            wallet, cid, oid, shell, endpoint, bearer, wallet_config, xhdr
-        )
+        checks[EACLOperation.HEAD.value] = can_get_head_object(wallet, cid, oid, shell, endpoint, bearer, wallet_config)
     if EACLOperation.SEARCH.value not in ignore_operations:
-        checks[EACLOperation.SEARCH.value] = can_search_object(
-            wallet, cid, shell, endpoint, oid, bearer, wallet_config, xhdr
-        )
+        checks[EACLOperation.SEARCH.value] = can_search_object(wallet, cid, shell, endpoint, oid, bearer, wallet_config)
     if EACLOperation.GET.value not in ignore_operations:
         checks[EACLOperation.GET.value] = can_get_object(
             wallet=wallet,
@@ -199,12 +181,9 @@ def check_custom_access_to_container(
             neofs_env=neofs_env,
             bearer=bearer,
             wallet_config=wallet_config,
-            xhdr=xhdr,
         )
     if EACLOperation.DELETE.value not in ignore_operations:
-        checks[EACLOperation.DELETE.value] = can_delete_object(
-            wallet, cid, oid, shell, endpoint, bearer, wallet_config, xhdr
-        )
+        checks[EACLOperation.DELETE.value] = can_delete_object(wallet, cid, oid, shell, endpoint, bearer, wallet_config)
 
     failed_checks = [
         f"allowed {action} failed"
@@ -224,7 +203,6 @@ def check_read_only_container(
     neofs_env: Optional[NeoFSEnv] = None,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
 ):
     return check_custom_access_to_container(
         wallet,
@@ -234,7 +212,6 @@ def check_read_only_container(
         deny_operations=[EACLOperation.PUT, EACLOperation.DELETE],
         bearer=bearer,
         wallet_config=wallet_config,
-        xhdr=xhdr,
         shell=shell,
         neofs_env=neofs_env,
     )

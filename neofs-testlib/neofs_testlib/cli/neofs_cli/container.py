@@ -22,7 +22,6 @@ class NeofsCliContainer(CliCommand):
         session: Optional[str] = None,
         subnet: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
@@ -49,7 +48,6 @@ class NeofsCliContainer(CliCommand):
             subnet: String representation of container subnetwork.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -69,7 +67,6 @@ class NeofsCliContainer(CliCommand):
         address: Optional[str] = None,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         force: bool = False,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
@@ -86,7 +83,6 @@ class NeofsCliContainer(CliCommand):
             session: Path to a JSON-encoded container session token.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -108,7 +104,6 @@ class NeofsCliContainer(CliCommand):
         to: Optional[str] = None,
         json_mode: bool = False,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
@@ -123,7 +118,6 @@ class NeofsCliContainer(CliCommand):
             to: Path to dump encoded container.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -144,7 +138,6 @@ class NeofsCliContainer(CliCommand):
         to: Optional[str] = None,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
@@ -159,7 +152,6 @@ class NeofsCliContainer(CliCommand):
             session: Path to a JSON-encoded container session token.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -179,7 +171,6 @@ class NeofsCliContainer(CliCommand):
         address: Optional[str] = None,
         owner: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
         **params,
@@ -193,7 +184,6 @@ class NeofsCliContainer(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -212,7 +202,6 @@ class NeofsCliContainer(CliCommand):
         cid: str,
         address: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
@@ -225,7 +214,6 @@ class NeofsCliContainer(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             shell_timeout: Shell timeout for the command.
 
@@ -246,7 +234,6 @@ class NeofsCliContainer(CliCommand):
         table: Optional[str] = None,
         session: Optional[str] = None,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         timeout: Optional[str] = None,
         force: Optional[bool] = None,
         container_revision: Optional[int] = None,
@@ -264,7 +251,6 @@ class NeofsCliContainer(CliCommand):
             table: Path to file with JSON or binary encoded EACL table.
             ttl: TTL value in request meta header (default 2).
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             timeout: Timeout for the operation (default 15s).
             container_revision: Container revision to pin on the request.
                 Omitted, the CLI reads the latest known revision and sends that.

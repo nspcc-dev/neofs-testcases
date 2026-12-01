@@ -12,7 +12,6 @@ class NeofsCliNetmap(CliCommand):
         address: Optional[str] = None,
         generate_key: bool = False,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -24,7 +23,6 @@ class NeofsCliNetmap(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header (default 2).
             wallet: Path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             shell_timeout: Shell timeout for the command.
 
         Returns:
@@ -42,7 +40,6 @@ class NeofsCliNetmap(CliCommand):
         address: Optional[str] = None,
         generate_key: bool = False,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -54,7 +51,6 @@ class NeofsCliNetmap(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>')
             ttl: TTL value in request meta header (default 2)
             wallet: Path to the wallet or binary key
-            xhdr: Request X-Headers in form of Key=Value
             shell_timeout: Shell timeout for the command.
 
         Returns:
@@ -73,7 +69,6 @@ class NeofsCliNetmap(CliCommand):
         generate_key: bool = False,
         json: bool = False,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -86,7 +81,6 @@ class NeofsCliNetmap(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header (default 2).
             wallet: Path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             shell_timeout: Shell timeout for the command.
 
         Returns:
@@ -104,7 +98,6 @@ class NeofsCliNetmap(CliCommand):
         address: Optional[str] = None,
         generate_key: bool = False,
         ttl: Optional[int] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -116,7 +109,6 @@ class NeofsCliNetmap(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header (default 2).
             wallet: Path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             shell_timeout: Shell timeout for the command.
 
         Returns:

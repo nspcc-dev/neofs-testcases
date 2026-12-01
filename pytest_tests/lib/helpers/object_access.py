@@ -26,7 +26,6 @@ def can_get_object(
     neofs_env: Optional[NeoFSEnv] = None,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     expected_error: str = OBJECT_ACCESS_DENIED,
 ) -> bool:
     with allure.step("Try get object from container"):
@@ -37,7 +36,6 @@ def can_get_object(
                 oid,
                 bearer=bearer,
                 wallet_config=wallet_config,
-                xhdr=xhdr,
                 shell=shell,
                 neofs_env=neofs_env,
             )
@@ -58,7 +56,6 @@ def can_put_object(
     neofs_env: Optional[NeoFSEnv] = None,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     attributes: Optional[dict] = None,
     expected_error: str = OBJECT_ACCESS_DENIED,
 ) -> bool:
@@ -70,7 +67,6 @@ def can_put_object(
                 cid,
                 bearer=bearer,
                 wallet_config=wallet_config,
-                xhdr=xhdr,
                 attributes=attributes,
                 shell=shell,
                 neofs_env=neofs_env,
@@ -89,7 +85,6 @@ def can_delete_object(
     endpoint: str,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     expected_error: str = OBJECT_ACCESS_DENIED,
 ) -> bool:
     with allure.step("Try delete object from container"):
@@ -100,7 +95,6 @@ def can_delete_object(
                 oid,
                 bearer=bearer,
                 wallet_config=wallet_config,
-                xhdr=xhdr,
                 shell=shell,
                 endpoint=endpoint,
             )
@@ -118,7 +112,6 @@ def can_get_head_object(
     endpoint: str,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     expected_error: str = OBJECT_ACCESS_DENIED,
 ) -> bool:
     with allure.step("Try get head of object"):
@@ -129,7 +122,6 @@ def can_get_head_object(
                 oid,
                 bearer=bearer,
                 wallet_config=wallet_config,
-                xhdr=xhdr,
                 shell=shell,
                 endpoint=endpoint,
             )
@@ -147,7 +139,6 @@ def can_search_object(
     oid: Optional[str] = None,
     bearer: Optional[str] = None,
     wallet_config: Optional[str] = None,
-    xhdr: Optional[dict] = None,
     expected_error: str = OBJECT_ACCESS_DENIED,
 ) -> bool:
     with allure.step("Try search object in container"):
@@ -159,7 +150,6 @@ def can_search_object(
                 shell=shell,
                 bearer=bearer,
                 wallet_config=wallet_config,
-                xhdr=xhdr,
             )
         except OPERATION_ERROR_TYPE as err:
             assert error_matches_status(err, expected_error), f"Expected {err} to match {expected_error}"

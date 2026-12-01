@@ -16,7 +16,6 @@ class NeofsCliStorageGroup(CliCommand):
         lifetime: Optional[int] = None,
         expire_at: Optional[int] = None,
         address: Optional[str] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -32,7 +31,6 @@ class NeofsCliStorageGroup(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header.
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             shell_timeout: Shell timeout for the command.
 
         Returns:
@@ -54,7 +52,6 @@ class NeofsCliStorageGroup(CliCommand):
         ttl: Optional[int] = None,
         bearer: Optional[str] = None,
         address: Optional[str] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -69,7 +66,6 @@ class NeofsCliStorageGroup(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header.
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             shell_timeout: Shell timeout for the command.
 
         Returns:
@@ -89,7 +85,6 @@ class NeofsCliStorageGroup(CliCommand):
         ttl: Optional[int] = None,
         bearer: Optional[str] = None,
         address: Optional[str] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -103,7 +98,6 @@ class NeofsCliStorageGroup(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header.
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             shell_timeout: Shell timeout for the command.
 
         Returns:
@@ -124,7 +118,6 @@ class NeofsCliStorageGroup(CliCommand):
         ttl: Optional[int] = None,
         bearer: Optional[str] = None,
         address: Optional[str] = None,
-        xhdr: Optional[dict] = None,
         shell_timeout: Optional[int] = None,
     ) -> CommandResult:
         """
@@ -139,7 +132,6 @@ class NeofsCliStorageGroup(CliCommand):
             rpc_endpoint: Remote node address (as 'multiaddr' or '<host>:<port>').
             ttl: TTL value in request meta header.
             wallet: WIF (NEP-2) string or path to the wallet or binary key.
-            xhdr: Dict with request X-Headers.
             shell_timeout: Shell timeout for the command.
 
         Returns:
