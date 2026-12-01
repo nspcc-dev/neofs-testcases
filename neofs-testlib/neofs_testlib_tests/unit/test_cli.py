@@ -26,7 +26,7 @@ class TestCli(TestCase):
     basic_acl = "1FBFBFFF"
     policy = "policy1"
     timeout = 20
-    xhdr = {"param1": "value1", "param2": "value2"}
+    attributes = {"param1": "value1", "param2": "value2"}
     shards_id = ["123", "2", "3"]
     degraded_mode = "degraded - read - only"
     path_to_objects = "path/to/objects"
@@ -42,17 +42,16 @@ class TestCli(TestCase):
         neofs_cli.container.create(
             rpc_endpoint=self.rpc_endpoint,
             wallet=self.wallet,
+            attributes=self.attributes,
             basic_acl=self.basic_acl,
             policy=self.policy,
-            xhdr=self.xhdr,
         )
 
-        xhdr = ",".join(f"{param}={value}" for param, value in self.xhdr.items())
+        attributes = ",".join(f"{param}={value}" for param, value in self.attributes.items())
         expected_command = (
             f"{self.neofs_cli_exec_path} --config {self.config_file} container create "
             f"--rpc-endpoint '{self.rpc_endpoint}' --wallet '{self.wallet}' "
-            f"--basic-acl '{self.basic_acl}' --policy '{self.policy}' "
-            f"--xhdr '{xhdr}'"
+            f"--attributes '{attributes}' --basic-acl '{self.basic_acl}' --policy '{self.policy}'"
         )
 
         shell.exec.assert_called_once_with(
