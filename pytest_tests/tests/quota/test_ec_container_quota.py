@@ -633,7 +633,8 @@ class TestContainerQuota(TestQuotaBase):
             expected_objects=2 * (data_shards + parity_shards),
         )
 
-        self.tick_epochs_and_wait(1)
+        # Move past expiration and the one-epoch grace period for EC virtual parents before GC.
+        self.tick_epochs_and_wait(2)
         wait_for_gc_pass_on_storage_nodes()
         self.tick_epochs_and_wait(1)
         self.wait_until_quota_values_reported(
