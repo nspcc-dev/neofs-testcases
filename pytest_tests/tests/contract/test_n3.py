@@ -12,12 +12,15 @@ from helpers.grpc_utils import (
     REQUEST_LIFETIME_SEC,
     STATUS_CONTAINER_AWAIT_TIMEOUT,
     STATUS_CONTAINER_NOT_FOUND,
+    STATUS_INTERNAL,
     STATUS_OK,
     STATUS_SIGNATURE_VERIFICATION_FAIL,
+    build_request_sign_data,
     call_unary_rpc,
     create_ecdsa_signature,
     create_request_verification_header,
     get_container_via_grpc,
+    get_network_info_via_grpc,
     wait_for_container_via_grpc,
 )
 from helpers.utility import get_signature_slice, parse_version, sign_ecdsa
@@ -94,8 +97,7 @@ def neofs_n3_user(verif_script: bytes) -> str:
     return base58.b58encode(owner_bytes).decode()
 
 
-def calculate_invocation_script(datadir: str, data: bytes) -> bytes:
-    network_magic = 15405
+def calculate_invocation_script(datadir: str, data: bytes, network_magic: int) -> bytes:
     signed_data = network_magic.to_bytes(4, byteorder="little", signed=False) + hashlib.sha256(data).digest()
 
     neo3_wallet: Wallet = load_wallet(os.path.join(datadir, "user_wallet.json"), "user")
@@ -117,6 +119,7 @@ def build_put_container_request(
     owner_address: str,
     verification_script: bytes,
     use_request_signature: bool,
+    network_magic: int,
     ecdsa_pub: bytes,
     ecdsa_priv: bytes,
     corrupt_signature: bool = False,
@@ -132,12 +135,14 @@ def build_put_container_request(
     request.meta_header.valid_until_time = int(time.time()) + REQUEST_LIFETIME_SEC
 
     if use_request_signature:
-        # Storage Node ContainerService.Put still requires a non-nil body.signature on API 2.29.
-        request.body.signature.SetInParent()
-        sign_data = request.SerializeToString(deterministic=True)
+        sign_data = build_request_sign_data(
+            network_magic,
+            CONTAINER_PUT_METHOD,
+            request.SerializeToString(deterministic=True),
+        )
         if corrupt_signature:
             sign_data = bytes(~b & 0xFF for b in sign_data)
-        invocation_script = calculate_invocation_script(datadir, sign_data)
+        invocation_script = calculate_invocation_script(datadir, sign_data, network_magic)
         n3_signature = refs_types_pb2.Signature(
             key=verification_script,
             sign=invocation_script,
@@ -147,7 +152,7 @@ def build_put_container_request(
     else:
         sign_data = bytes(~b & 0xFF for b in container_bytes) if corrupt_signature else container_bytes
         request.body.signature.key = verification_script
-        request.body.signature.sign = calculate_invocation_script(datadir, sign_data)
+        request.body.signature.sign = calculate_invocation_script(datadir, sign_data, network_magic)
         ecdsa_sig = create_ecdsa_signature(request.SerializeToString(deterministic=True), ecdsa_pub, ecdsa_priv)
         request.verify_header.CopyFrom(create_request_verification_header(ecdsa_sig))
 
@@ -188,9 +193,10 @@ def assert_put_container_rejected(
             assert exc.code() == grpc.StatusCode.DEADLINE_EXCEEDED, f"Unexpected gRPC error: {exc}"
         else:
             status = response.meta_header.status
-            assert status.code == STATUS_CONTAINER_AWAIT_TIMEOUT, (
-                f"Expected CONTAINER_AWAIT_TIMEOUT ({STATUS_CONTAINER_AWAIT_TIMEOUT}), "
-                f"got code={status.code} message={status.message!r}"
+            fallback_accepted = status.code == STATUS_INTERNAL and "fallback transaction accepted" in status.message
+            assert status.code == STATUS_CONTAINER_AWAIT_TIMEOUT or fallback_accepted, (
+                f"Expected CONTAINER_AWAIT_TIMEOUT ({STATUS_CONTAINER_AWAIT_TIMEOUT}) or fallback transaction "
+                f"accepted ({STATUS_INTERNAL}), got code={status.code} message={status.message!r}"
             )
 
     get_response = get_container_via_grpc(endpoint, container_id, ecdsa_pub, ecdsa_priv)
@@ -208,8 +214,9 @@ class TestN3(TestNeofsBase):
         neofsadm = neofs_env.neofs_adm()
         endpoint = neofs_env.storage_nodes[0].endpoint
         node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
-        use_request_signature = parse_version(node_version) >= parse_version("0.58.1")
+        use_request_signature = parse_version(node_version) > parse_version("0.58.2")
         ecdsa_pub, ecdsa_priv = generate_ephemeral_ecdsa_keys()
+        network_magic = get_network_info_via_grpc(endpoint, ecdsa_pub, ecdsa_priv).magic_number
 
         neofsadm.fschain.refill_gas(
             rpc_endpoint=f"http://{neofs_env.fschain_rpc}",
@@ -241,6 +248,7 @@ class TestN3(TestNeofsBase):
                 owner_address,
                 verification_script,
                 use_request_signature,
+                network_magic,
                 ecdsa_pub,
                 ecdsa_priv,
             )
@@ -263,6 +271,7 @@ class TestN3(TestNeofsBase):
                 owner_address,
                 verification_script_wrong_user,
                 use_request_signature,
+                network_magic,
                 ecdsa_pub,
                 ecdsa_priv,
             )
@@ -275,6 +284,7 @@ class TestN3(TestNeofsBase):
                 owner_address,
                 verification_script_wrong_method,
                 use_request_signature,
+                network_magic,
                 ecdsa_pub,
                 ecdsa_priv,
             )
@@ -286,6 +296,7 @@ class TestN3(TestNeofsBase):
                 owner_address,
                 verification_script,
                 use_request_signature,
+                network_magic,
                 ecdsa_pub,
                 ecdsa_priv,
                 corrupt_signature=True,

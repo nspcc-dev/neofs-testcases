@@ -13,6 +13,7 @@ from neo3.wallet.wallet import Wallet
 from neofs_testlib.env.env import NodeWallet
 from neofs_testlib.protobuf.generated.container import service_pb2 as container_service_pb2
 from neofs_testlib.protobuf.generated.netmap import service_pb2 as netmap_service_pb2
+from neofs_testlib.protobuf.generated.netmap import types_pb2 as netmap_types_pb2
 from neofs_testlib.protobuf.generated.object import service_pb2 as object_service_pb2
 from neofs_testlib.protobuf.generated.object import types_pb2 as object_types_pb2
 from neofs_testlib.protobuf.generated.refs import types_pb2 as refs_types_pb2
@@ -23,6 +24,7 @@ from neofs_testlib.utils.converters import load_wallet
 logger = logging.getLogger("NeoLogger")
 
 STATUS_OK = 0
+STATUS_INTERNAL = 1024
 STATUS_SIGNATURE_VERIFICATION_FAIL = 1026
 STATUS_CONTAINER_NOT_FOUND = 3072
 STATUS_CONTAINER_AWAIT_TIMEOUT = 3075
@@ -99,6 +101,16 @@ def create_request_verification_header(
     return verify_header
 
 
+def build_request_sign_data(magic_number: int, method: str, unsigned_request: bytes) -> bytes:
+    """Build deterministic RequestSignData bytes for API >= 2.29 request signatures."""
+    sign_data = refs_types_pb2.RequestSignData(
+        magic_number=magic_number,
+        method=method,
+        request_hash=hashlib.sha256(unsigned_request).digest(),
+    )
+    return sign_data.SerializeToString(deterministic=True)
+
+
 def get_container_via_grpc(
     endpoint: str,
     container_id: bytes,
@@ -152,9 +164,12 @@ def wait_for_container_via_grpc(
     raise RuntimeError(f"After {attempts * sleep_interval} seconds container has not been persisted{last_status_info}")
 
 
-def get_current_epoch_via_grpc(endpoint: str, wallet: NodeWallet, timeout: float = 10) -> int:
-    public_key, private_key = get_wallet_keys(wallet)
-
+def get_network_info_via_grpc(
+    endpoint: str,
+    public_key: bytes,
+    private_key: bytes,
+    timeout: float = 10,
+) -> netmap_types_pb2.NetworkInfo:
     request = netmap_service_pb2.NetworkInfoRequest()
     request.body.SetInParent()
     request.meta_header.version.major = 2
@@ -186,7 +201,12 @@ def get_current_epoch_via_grpc(endpoint: str, wallet: NodeWallet, timeout: float
         raise AssertionError(f"NetmapService/NetworkInfo failed: code={status.code} message={status.message!r}")
     if not response.body.HasField("network_info"):
         raise AssertionError("NetmapService/NetworkInfo returned an empty network_info body")
-    return response.body.network_info.current_epoch
+    return response.body.network_info
+
+
+def get_current_epoch_via_grpc(endpoint: str, wallet: NodeWallet, timeout: float = 10) -> int:
+    public_key, private_key = get_wallet_keys(wallet)
+    return get_network_info_via_grpc(endpoint, public_key, private_key, timeout=timeout).current_epoch
 
 
 def create_put_request(
