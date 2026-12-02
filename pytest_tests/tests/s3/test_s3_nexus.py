@@ -1,22 +1,28 @@
-import json
-import logging
-import sys
-import time
-
 import allure
 import pytest
-import requests
-from neofs_testlib.env.env import NeoFSEnv
-from neofs_testlib.shell import CommandOptions
+from s3 import s3_bucket
 from s3.s3_base import TestNeofsS3Base
-
-logger = logging.getLogger("NeoLogger")
-
-NEXUS_DOCKER_IMAGE = "sonatype/nexus3"
-NEXUS_URL = "http://localhost:8081"
-NEXUS_DOCKER_CONTAINER_NAME = "nexus"
-NEXUS_DOCKER_VOLUME_NAME = "nexus-data"
-ADMIN_USER = "admin"
+from s3.s3_nexus import (
+    BLOB_STORE_NAME,
+    MAVEN_REPOSITORY,
+    RAW_REPOSITORY,
+    certificate_hostname,
+    configure_blob_store,
+    create_maven_repository,
+    create_raw_repository,
+    delete_raw_asset,
+    docker_unavailable_on_darwin,
+    get_raw_asset,
+    list_blob_stores,
+    maven_jar,
+    maven_pom,
+    put_raw_asset,
+    raw_asset_status,
+    start_nexus,
+    stop_nexus,
+    upload_maven_component,
+    wait_for_maven_metadata,
+)
 
 
 def pytest_generate_tests(metafunc):
@@ -24,104 +30,101 @@ def pytest_generate_tests(metafunc):
         metafunc.parametrize("s3_client", ["boto3"], indirect=True)
 
 
-def ensure_nexus_running(admin_password: str):
-    retries = 20
-    for attempt in range(retries):
-        try:
-            response = requests.get(f"{NEXUS_URL}/service/rest/v1/status", auth=(ADMIN_USER, admin_password))
-            if response.status_code == 200:
-                logger.info("Nexus is up and running.")
-                return True
-            logger.info(f"Status Code: {response.status_code}, Response: {response.text}")
-        except requests.ConnectionError:
-            pass
-        logger.info(f"Attempt {attempt + 1}/{retries} failed. Retrying...")
-        time.sleep(10)
-    logger.info("Nexus is not running after several attempts.")
-    return False
-
-
-def configure_blob_store(
-    admin_password: str,
-    blob_store_name: str,
-    s3_bucket_name: str,
-    s3_endpoint: str,
-    access_key: str,
-    secret_key: str,
-):
-    logger.info("Configuring S3 blob store...")
-    headers = {"Content-Type": "application/json"}
-    data = {
-        "name": blob_store_name,
-        "type": "S3",
-        "bucketConfiguration": {
-            "bucket": {"region": "DEFAULT", "name": s3_bucket_name, "prefix": "", "expiration": -1},
-            "bucketSecurity": {
-                "accessKeyId": access_key,
-                "secretAccessKey": secret_key,
-            },
-            "advancedBucketConnection": {"endpoint": s3_endpoint, "signerType": "AWSS3V4SignerType"},
-        },
-    }
-    response = requests.post(
-        f"{NEXUS_URL}/service/rest/v1/blobstores/s3",
-        auth=(ADMIN_USER, admin_password),
-        headers=headers,
-        data=json.dumps(data),
-    )
-    if response.status_code == 204:
-        logger.info("S3 blob store configured successfully.")
-    else:
-        raise AssertionError(
-            f"Failed to configure blob store. Status code: {response.status_code}, Response: {response.text}"
-        )
-
-
-def get_nexus_admin_password(neofs_env: NeoFSEnv) -> str:
-    nexus_password = ""
-    retries = 20
-    while retries > 0:
-        nexus_password_raw = neofs_env.shell.exec(
-            f"docker exec -it {NEXUS_DOCKER_CONTAINER_NAME} cat /nexus-data/admin.password",
-            options=CommandOptions(check=False),
-        ).stdout.strip()
-        if "No such file or directory" not in nexus_password_raw and nexus_password_raw != "":
-            nexus_password = nexus_password_raw
-            break
-        retries -= 1
-        time.sleep(10)
-    logger.info(f"{nexus_password=}")
-    assert nexus_password, "Can not retrieve nexus admin password"
-    return nexus_password
-
-
+@pytest.mark.skipif(
+    docker_unavailable_on_darwin(),
+    reason="docker is not available on this macOS",
+)
 class TestS3Nexus(TestNeofsS3Base):
-    @pytest.fixture(scope="class", autouse=True)
-    def cleanup_nexus(self):
-        yield
-        nexus_logs_file = "nexus_logs.txt"
-        self.neofs_env.shell.exec(f"docker logs {NEXUS_DOCKER_CONTAINER_NAME} > {nexus_logs_file} 2>&1")
-        self.neofs_env.shell.exec(f"docker stop {NEXUS_DOCKER_CONTAINER_NAME}")
-        self.neofs_env.shell.exec(f"docker rm {NEXUS_DOCKER_CONTAINER_NAME}")
-        self.neofs_env.shell.exec(f"docker volume rm {NEXUS_DOCKER_VOLUME_NAME}")
-        allure.attach.file(nexus_logs_file, name="nexus logs", extension="txt")
+    @pytest.fixture(scope="class")
+    def placement_policy(self) -> str:
+        return "REP 1"
 
-    @allure.title("Test S3: Nexus")
-    @pytest.mark.skip(reason="https://github.com/nspcc-dev/neofs-s3-gw/issues/1049")
-    @pytest.mark.skipif(sys.platform == "darwin", reason="not supported on macos runners")
-    def test_s3_nexus_configure_blob_store(self, bucket: str):
-        self.neofs_env.shell.exec(
-            f"docker run -d --network host --name {NEXUS_DOCKER_CONTAINER_NAME} -v {NEXUS_DOCKER_VOLUME_NAME}:/{NEXUS_DOCKER_VOLUME_NAME} "
-            f'-e INSTALL4J_ADD_VM_PARAMS="-Dcom.amazonaws.sdk.disableCertChecking=true" {NEXUS_DOCKER_IMAGE}'
-        )
-        time.sleep(60)
-        nexus_admin_password = get_nexus_admin_password(self.neofs_env)
-        assert ensure_nexus_running(nexus_admin_password), "Nexus is not running"
+    @pytest.fixture(scope="class")
+    def nexus(self, s3_client) -> dict:
+        cert_path = self.neofs_env.s3_gw.tls_cert_path
+        s3_hostname = certificate_hostname(cert_path)
+        _, s3_port = self.neofs_env.s3_gw.endpoint.rsplit(":", 1)
+        s3_endpoint = f"https://{s3_hostname}:{s3_port}"
+        admin_password = start_nexus(self.neofs_env, s3_hostname, cert_path)
+        bucket = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-1")
         configure_blob_store(
-            admin_password=nexus_admin_password,
-            blob_store_name="s3-blob-store",
+            admin_password=admin_password,
+            blob_store_name=BLOB_STORE_NAME,
             s3_bucket_name=bucket,
-            s3_endpoint=self.neofs_env.s3_gw.endpoint,
+            s3_endpoint=s3_endpoint,
             access_key=self.access_key_id,
             secret_key=self.secret_access_key,
         )
+        create_raw_repository(admin_password, RAW_REPOSITORY, BLOB_STORE_NAME)
+        try:
+            yield {"password": admin_password, "s3_endpoint": s3_endpoint, "bucket": bucket}
+        finally:
+            stop_nexus(self.neofs_env)
+
+    @allure.title("Test S3: Nexus raw put, get and delete")
+    def test_s3_nexus_raw_put_get_delete(self, nexus: dict):
+        password = nexus["password"]
+        first_path = "e2e/first.bin"
+        second_path = "e2e/second.bin"
+        first_payload = b"neofs-nexus-e2e-first"
+        second_payload = b"neofs-nexus-e2e-second"
+
+        put_raw_asset(password, RAW_REPOSITORY, first_path, first_payload)
+        put_raw_asset(password, RAW_REPOSITORY, second_path, second_payload)
+        _, first_body = get_raw_asset(password, RAW_REPOSITORY, first_path)
+        _, second_body = get_raw_asset(password, RAW_REPOSITORY, second_path)
+        assert first_body == first_payload
+        assert second_body == second_payload
+
+        delete_raw_asset(password, RAW_REPOSITORY, first_path)
+        assert raw_asset_status(password, RAW_REPOSITORY, first_path) == 404
+        _, remaining = get_raw_asset(password, RAW_REPOSITORY, second_path)
+        assert remaining == second_payload
+
+    @allure.title("Test S3: Nexus overwrite")
+    def test_s3_nexus_overwrite(self, nexus: dict):
+        password = nexus["password"]
+        path = "e2e/overwrite.bin"
+        put_raw_asset(password, RAW_REPOSITORY, path, b"first-revision")
+        put_raw_asset(password, RAW_REPOSITORY, path, b"second-revision")
+        _, body = get_raw_asset(password, RAW_REPOSITORY, path)
+        assert body == b"second-revision"
+
+    @allure.title("Test S3: Nexus complex object and range get")
+    def test_s3_nexus_complex_object_and_range(self, nexus: dict):
+        password = nexus["password"]
+        size = self.neofs_env.get_object_size("complex_object_size")
+        payload = bytes((index % 256) for index in range(size))
+        path = "e2e/complex.bin"
+        put_raw_asset(password, RAW_REPOSITORY, path, payload)
+        _, body = get_raw_asset(password, RAW_REPOSITORY, path)
+        assert body == payload
+
+        range_end = 1023
+        status, ranged = get_raw_asset(password, RAW_REPOSITORY, path, range_header=f"bytes=0-{range_end}")
+        assert status == 206
+        assert ranged == payload[: range_end + 1]
+
+    @allure.title("Test S3: Nexus maven metadata rewrite")
+    def test_s3_nexus_maven_metadata(self, nexus: dict):
+        password = nexus["password"]
+        create_maven_repository(password, MAVEN_REPOSITORY, BLOB_STORE_NAME)
+        jar = maven_jar()
+        for version in ("1.0.0", "1.0.1"):
+            upload_maven_component(password, MAVEN_REPOSITORY, version, maven_pom(version), jar)
+        wait_for_maven_metadata(password, MAVEN_REPOSITORY, ("1.0.0", "1.0.1"))
+
+    @allure.title("Test S3: Nexus blob store rejects bad credentials")
+    def test_s3_nexus_bad_credentials(self, nexus: dict):
+        response = configure_blob_store(
+            admin_password=nexus["password"],
+            blob_store_name="s3-blob-store-bad-creds",
+            s3_bucket_name=nexus["bucket"],
+            s3_endpoint=nexus["s3_endpoint"],
+            access_key=self.access_key_id,
+            secret_key="invalid-secret-access-key",
+            check=False,
+        )
+        assert response.status_code not in (201, 204), response.text
+        names = {item.get("name") for item in list_blob_stores(nexus["password"])}
+        assert "s3-blob-store-bad-creds" not in names, names
