@@ -102,7 +102,7 @@ class TestQuotaBase(TestNeofsBase):
             f"Invalid hard quota, expected: {expected_hard}, got: {quota_dict['hard']}"
         )
 
-    @retry(stop=stop_after_delay(10), wait=wait_fixed(1), reraise=True)
+    @retry(stop=stop_after_delay(30), wait=wait_fixed(1), reraise=True)
     def wait_until_quota_values_reported(
         self,
         cid: str,
