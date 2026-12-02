@@ -16,10 +16,8 @@ class NeofsEnvTestBase:
 
     @allure.step("Tick epochs and wait for epoch alignment")
     def tick_epochs_and_wait(self, epochs_to_tick: int):
-        current_epoch = self.get_epoch()
         for _ in range(epochs_to_tick):
-            self.tick_epoch()
-            neofs_epoch.wait_for_epochs_align(self.neofs_env, current_epoch)
+            neofs_epoch.tick_epoch_and_wait(self.neofs_env)
 
 
 class TestNeofsBase(NeofsEnvTestBase):
