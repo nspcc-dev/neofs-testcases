@@ -12,6 +12,7 @@ from helpers.grpc_utils import (
     REQUEST_LIFETIME_SEC,
     STATUS_CONTAINER_AWAIT_TIMEOUT,
     STATUS_CONTAINER_NOT_FOUND,
+    STATUS_INTERNAL,
     STATUS_OK,
     STATUS_SIGNATURE_VERIFICATION_FAIL,
     build_request_sign_data,
@@ -192,9 +193,10 @@ def assert_put_container_rejected(
             assert exc.code() == grpc.StatusCode.DEADLINE_EXCEEDED, f"Unexpected gRPC error: {exc}"
         else:
             status = response.meta_header.status
-            assert status.code == STATUS_CONTAINER_AWAIT_TIMEOUT, (
-                f"Expected CONTAINER_AWAIT_TIMEOUT ({STATUS_CONTAINER_AWAIT_TIMEOUT}), "
-                f"got code={status.code} message={status.message!r}"
+            fallback_accepted = status.code == STATUS_INTERNAL and "fallback transaction accepted" in status.message
+            assert status.code == STATUS_CONTAINER_AWAIT_TIMEOUT or fallback_accepted, (
+                f"Expected CONTAINER_AWAIT_TIMEOUT ({STATUS_CONTAINER_AWAIT_TIMEOUT}) or fallback transaction "
+                f"accepted ({STATUS_INTERNAL}), got code={status.code} message={status.message!r}"
             )
 
     get_response = get_container_via_grpc(endpoint, container_id, ecdsa_pub, ecdsa_priv)

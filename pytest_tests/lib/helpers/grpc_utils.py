@@ -24,6 +24,7 @@ from neofs_testlib.utils.converters import load_wallet
 logger = logging.getLogger("NeoLogger")
 
 STATUS_OK = 0
+STATUS_INTERNAL = 1024
 STATUS_SIGNATURE_VERIFICATION_FAIL = 1026
 STATUS_CONTAINER_NOT_FOUND = 3072
 STATUS_CONTAINER_AWAIT_TIMEOUT = 3075
