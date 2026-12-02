@@ -1,3 +1,4 @@
+import hashlib
 import importlib
 from pathlib import Path
 from unittest import TestCase
@@ -35,3 +36,15 @@ class TestProtobufBindings(TestCase):
         self.assertEqual(decoded_verify.request_signature.key, b"\x01\x02")
         self.assertEqual(decoded_verify.request_signature.sign, b"\x03\x04")
         self.assertEqual(decoded_verify.request_signature.scheme, refs_types_pb2.SignatureScheme.N3)
+
+    def test_request_sign_data_v2_29_serializes(self):
+        request_hash = hashlib.sha256(b"request").digest()
+        sign_data = refs_types_pb2.RequestSignData(
+            magic_number=15405,
+            method="/neo.fs.v2.container.ContainerService/Put",
+            request_hash=request_hash,
+        )
+        decoded = refs_types_pb2.RequestSignData.FromString(sign_data.SerializeToString(deterministic=True))
+        self.assertEqual(decoded.magic_number, 15405)
+        self.assertEqual(decoded.method, "/neo.fs.v2.container.ContainerService/Put")
+        self.assertEqual(decoded.request_hash, request_hash)
