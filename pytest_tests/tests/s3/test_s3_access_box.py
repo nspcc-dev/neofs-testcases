@@ -4,9 +4,10 @@ from typing import Optional
 
 import allure
 import pytest
+from botocore.exceptions import ClientError
 from helpers.common import get_assets_dir_path
 from helpers.file_helper import generate_file, get_file_hash
-from neofs_testlib.env.env import NeoFSEnv, NodeWallet
+from neofs_testlib.env.env import S3_GW, NeoFSEnv, NodeWallet
 from neofs_testlib.utils.wallet import get_last_public_key_from_wallet
 from s3 import s3_bucket, s3_object
 from s3.s3_base import (
@@ -92,6 +93,14 @@ def _obtain_secret(
     if peer is not None:
         cmd.extend(["--peer", peer])
     return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+
+
+def _assert_access_denied(client) -> None:
+    with pytest.raises(ClientError) as exc_info:
+        client.list_buckets()
+    err = exc_info.value.response
+    assert err["Error"]["Code"] == "AccessDenied", f"Expected AccessDenied, got {err}"
+    assert err["ResponseMetadata"]["HTTPStatusCode"] == 403, f"Expected HTTP 403, got {err}"
 
 
 def _assert_s3_object_roundtrip(client, neofs_env: NeoFSEnv) -> None:
@@ -203,3 +212,44 @@ def test_legacy_access_key_compatibility(neofs_env: NeoFSEnv, default_wallet: No
         )
         obtained = parse_authmate_json(result.stdout, "secret_access_key")
         assert obtained["secret_access_key"] == secret_access_key
+
+
+@allure.title("Contract-backed access box --namespace is enforced by namespace-bound S3 GW")
+def test_contract_access_box_namespace_binding(neofs_env: NeoFSEnv, default_wallet: NodeWallet):
+    _require_contract_access_box(neofs_env)
+
+    bound_ns = "test-ns"
+    other_ns = "other-ns"
+
+    with allure.step(f"Deploy an S3 GW bound to namespace '{bound_ns}'"):
+        bound_gw = S3_GW(neofs_env, namespace=bound_ns)
+        bound_gw.start()
+
+    try:
+        endpoint = f"https://{bound_gw.endpoint}"
+
+        with allure.step(f"Verify credentials issued for '{bound_ns}' are accepted by the bound gateway"):
+            access_key_id, secret_access_key = init_s3_credentials(
+                default_wallet, neofs_env, s3_gw=bound_gw, namespace=bound_ns
+            )
+            client = configure_boto3_client(access_key_id, secret_access_key, endpoint)
+            s3_bucket.list_buckets_s3(client)
+
+        with allure.step(f"Verify credentials issued for '{other_ns}' are rejected by the bound gateway"):
+            access_key_id, secret_access_key = init_s3_credentials(
+                default_wallet, neofs_env, s3_gw=bound_gw, namespace=other_ns
+            )
+            client = configure_boto3_client(access_key_id, secret_access_key, endpoint)
+            _assert_access_denied(client)
+
+        with allure.step("Verify credentials without a namespace are rejected by the bound gateway"):
+            access_key_id, secret_access_key = init_s3_credentials(default_wallet, neofs_env, s3_gw=bound_gw)
+            client = configure_boto3_client(access_key_id, secret_access_key, endpoint)
+            _assert_access_denied(client)
+    finally:
+        bound_gw.stop()
+
+    with allure.step(f"Verify credentials issued for '{bound_ns}' are accepted by an unbound gateway"):
+        access_key_id, secret_access_key = init_s3_credentials(default_wallet, neofs_env, namespace=bound_ns)
+        client = configure_boto3_client(access_key_id, secret_access_key, f"https://{neofs_env.s3_gw.endpoint}")
+        s3_bucket.list_buckets_s3(client)
