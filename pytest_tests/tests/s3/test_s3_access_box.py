@@ -1,5 +1,6 @@
 import os
 import subprocess
+import time
 from typing import Optional
 
 import allure
@@ -19,6 +20,10 @@ from s3.s3_base import (
 
 # Pinned pre-contract authmate release used to issue legacy CID0OID keys.
 _LEGACY_AUTHMATE_VERSION = "v0.48.0"
+# Minimum contract access-box lifetime (30s clock-skew backdating + 1m usable window).
+_MIN_CONTRACT_LIFETIME = "1m30s"
+_EXPIRY_WAIT_TIMEOUT_SEC = 120
+_EXPIRY_POLL_INTERVAL_SEC = 2
 
 
 def _require_contract_access_box(neofs_env: NeoFSEnv) -> None:
@@ -253,3 +258,53 @@ def test_contract_access_box_namespace_binding(neofs_env: NeoFSEnv, default_wall
         access_key_id, secret_access_key = init_s3_credentials(default_wallet, neofs_env, namespace=bound_ns)
         client = configure_boto3_client(access_key_id, secret_access_key, f"https://{neofs_env.s3_gw.endpoint}")
         s3_bucket.list_buckets_s3(client)
+
+
+@allure.title("Contract-backed issue-secret rejects --lifetime below minimum")
+def test_contract_access_box_rejects_short_lifetime(neofs_env: NeoFSEnv, default_wallet: NodeWallet):
+    _require_contract_access_box(neofs_env)
+
+    with allure.step("Run issue-secret with --lifetime below minimum"):
+        result = _run_issue_secret(neofs_env, default_wallet, ["--lifetime", "1m"])
+        combined = result.stdout + result.stderr
+        assert result.returncode != 0, f"Expected short --lifetime to be rejected, but succeeded:\n{combined}"
+        assert f"lifetime must be at least {_MIN_CONTRACT_LIFETIME}" in combined, (
+            f"Expected minimum lifetime error, got:\n{combined}"
+        )
+
+
+@allure.title("Contract-backed access box with short --lifetime expires and is rejected")
+def test_contract_access_box_lifetime_expiry(neofs_env: NeoFSEnv, default_wallet: NodeWallet):
+    _require_contract_access_box(neofs_env)
+
+    with allure.step(f"Issue contract-backed credentials with --lifetime {_MIN_CONTRACT_LIFETIME}"):
+        access_key_id, secret_access_key = init_s3_credentials(
+            default_wallet, neofs_env, lifetime=_MIN_CONTRACT_LIFETIME
+        )
+
+    client = configure_boto3_client(access_key_id, secret_access_key, f"https://{neofs_env.s3_gw.endpoint}")
+
+    with allure.step("Verify credentials work before expiry and populate gateway cache"):
+        s3_bucket.list_buckets_s3(client)
+
+    with allure.step("Wait for access box expiry and verify S3 GW rejects requests with AccessDenied"):
+        deadline = time.monotonic() + _EXPIRY_WAIT_TIMEOUT_SEC
+        while time.monotonic() < deadline:
+            try:
+                client.list_buckets()
+            except ClientError as err:
+                response = err.response
+                assert response["Error"]["Code"] == "AccessDenied", f"Expected AccessDenied, got {response}"
+                assert response["ResponseMetadata"]["HTTPStatusCode"] == 403, f"Expected HTTP 403, got {response}"
+                break
+            time.sleep(_EXPIRY_POLL_INTERVAL_SEC)
+        else:
+            pytest.fail(f"Short-lived access box key was still accepted after {_EXPIRY_WAIT_TIMEOUT_SEC}s")
+
+    with allure.step("Verify obtain-secret rejects the expired access box"):
+        result = _obtain_secret(neofs_env, access_key_id)
+        combined = result.stdout + result.stderr
+        assert result.returncode != 0, f"Expected obtain-secret to fail after expiry, got:\n{combined}"
+        assert "invalid access box" in combined.lower() or "expired" in combined.lower(), (
+            f"Expected expiry/invalid access box error, got:\n{combined}"
+        )
