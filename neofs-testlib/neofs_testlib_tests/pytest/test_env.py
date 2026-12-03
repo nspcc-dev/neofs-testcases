@@ -1,11 +1,11 @@
 import json
 import os
 import re
+import subprocess
 import uuid
 from time import sleep
 
 import boto3
-import pexpect
 import pytest
 import requests
 from botocore.config import Config
@@ -15,14 +15,15 @@ from neofs_testlib.env.env import NeoFSEnv, NodeWallet
 from neofs_testlib.utils.wallet import get_last_public_key_from_wallet
 
 
-def _run_with_passwd(cmd: str, password: str) -> str:
-    child = pexpect.spawn(cmd)
-    child.delaybeforesend = 1
-    child.expect(".*")
-    child.sendline(f"{password}\r")
-    child.wait()
-    cmd = child.read()
-    return cmd.decode()
+def _authmate_uses_contract_access_box(authmate_path: str) -> bool:
+    result = subprocess.run(
+        [authmate_path, "issue-secret", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return "--rpc-endpoint" in (result.stdout + result.stderr)
 
 
 @pytest.fixture
@@ -47,33 +48,68 @@ def wallet() -> NodeWallet:
 
 
 @pytest.fixture
-def s3_creds(neofs_env: NeoFSEnv, zero_fee, wallet: NodeWallet) -> tuple:
-    bucket = str(uuid.uuid4())
-
+def s3_creds(neofs_env: NeoFSEnv, zero_fee, wallet: NodeWallet) -> tuple[str, str]:
     gate_public_key = get_last_public_key_from_wallet(neofs_env.s3_gw.wallet.path, neofs_env.s3_gw.wallet.password)
-    cmd = (
-        f"{neofs_env.neofs_s3_authmate_path} --debug --with-log --timeout 1m "
-        f"issue-secret --wallet {wallet.path} --gate-public-key={gate_public_key} "
-        f"--peer {neofs_env.storage_nodes[0].endpoint} --container-friendly-name {bucket} "
-        f"--container-placement-policy 'REP 1' "
-        f"--container-policy container_policy.json"
-    )
-    output = _run_with_passwd(cmd, wallet.password)
+    uses_contract = _authmate_uses_contract_access_box(neofs_env.neofs_s3_authmate_path)
+
+    cmd = [
+        neofs_env.neofs_s3_authmate_path,
+        "--debug",
+        "--with-log",
+        "--timeout",
+        "1m",
+        "issue-secret",
+        "--wallet",
+        wallet.path,
+        f"--gate-public-key={gate_public_key}",
+    ]
+    if uses_contract:
+        neofs_env.neofs_adm().fschain.refill_gas(
+            rpc_endpoint=f"http://{neofs_env.fschain_rpc}",
+            alphabet_wallets=neofs_env.alphabet_wallets_dir,
+            storage_wallet=wallet.path,
+            gas="200.0",
+            wallet_address=wallet.address,
+        )
+        cmd.extend(["--rpc-endpoint", f"http://{neofs_env.fschain_rpc}"])
+    else:
+        cmd.extend(
+            [
+                "--peer",
+                neofs_env.storage_nodes[0].endpoint,
+                "--container-friendly-name",
+                str(uuid.uuid4()),
+                "--container-placement-policy",
+                "REP 1",
+                "--container-policy",
+                "container_policy.json",
+            ]
+        )
+
+    env = {**os.environ, "AUTHMATE_WALLET_PASSPHRASE": wallet.password}
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, f"issue-secret failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
 
     # output contains some debug info and then several JSON structures, so we find each
-    # JSON structure by curly brackets (naive approach, but works while JSON is not nested)
-    # and then we take JSON containing secret_access_key
-    json_blocks = re.findall(r"\{.*?\}", output, re.DOTALL)
-    for json_block in json_blocks:
-        parsed_json_block = json.loads(json_block)
-        if "secret_access_key" in parsed_json_block:
+    # JSON structure by curly brackets and take the one containing secret_access_key
+    for json_block in re.findall(r"\{.*?\}", result.stdout, re.DOTALL):
+        try:
+            parsed_json_block = json.loads(json_block)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed_json_block, dict) and "secret_access_key" in parsed_json_block:
+            if uses_contract:
+                assert "container_id" not in parsed_json_block
+            else:
+                cid = parsed_json_block["container_id"]
+                cli = neofs_env.neofs_cli(neofs_env.generate_cli_config(wallet))
+                containers_list = cli.container.list(rpc_endpoint=neofs_env.sn_rpc, wallet=wallet.path).stdout.split()
+                assert cid in containers_list, f"Expected cid {cid} in {containers_list}"
             return (
-                parsed_json_block["container_id"],
-                bucket,
                 parsed_json_block["access_key_id"],
                 parsed_json_block["secret_access_key"],
             )
-    raise AssertionError("Can't get s3 creds")
+    raise AssertionError(f"Can't get s3 creds from output:\n{result.stdout}")
 
 
 @pytest.fixture
@@ -85,19 +121,8 @@ def zero_fee(neofs_env: NeoFSEnv):
     )
 
 
-def test_s3_gw_put_get(neofs_env: NeoFSEnv, s3_creds, wallet: NodeWallet):
-    (
-        cid,
-        bucket,
-        access_key_id,
-        secret_access_key,
-        _,
-    ) = s3_creds
-
-    cli = neofs_env.neofs_cli(neofs_env.generate_cli_config(wallet))
-    result = cli.container.list(rpc_endpoint=neofs_env.sn_rpc, wallet=wallet.path)
-    containers_list = result.stdout.split()
-    assert cid in containers_list, f"Expected cid {cid} in {containers_list}"
+def test_s3_gw_put_get(neofs_env: NeoFSEnv, s3_creds):
+    access_key_id, secret_access_key = s3_creds
 
     session = boto3.Session()
     config = Config(
