@@ -7,24 +7,26 @@ from neofs_testlib.shell import CommandResult
 class NeofsAuthmateSecret(CliCommand):
     def obtain(
         self,
-        wallet: str,
-        wallet_password: str,
-        peer: str,
+        rpc_endpoint: str,
         gate_wallet: str,
         access_key_id: str,
+        wallet_password: str,
+        wallet: Optional[str] = None,
         address: Optional[str] = None,
+        peer: Optional[str] = None,
         gate_address: Optional[str] = None,
     ) -> CommandResult:
-        """Obtain a secret from NeoFS network.
+        """Obtain an S3 secret from an access box.
 
         Args:
-            wallet: Path to the wallet.
-            wallet_password: Wallet password.
-            address: Address of wallet account.
-            peer: Address of neofs peer to connect to.
-            gate_wallet: Path to the wallet.
-            gate_address: Address of wallet account.
-            access_key_id: Access key id for s3.
+            rpc_endpoint: Address of FS-chain RPC endpoint to connect to.
+            gate_wallet: Path to the gateway wallet.
+            access_key_id: Access key id for S3.
+            wallet_password: Password for interactive wallet decryption prompt.
+            wallet: Path to the NeoFS wallet (required for legacy object-backed keys).
+            address: Address of the NeoFS wallet account (for legacy keys).
+            peer: Address of NeoFS peer to connect to (required for legacy keys).
+            gate_address: Address of the gateway wallet account.
 
         Returns:
             Command's result.
@@ -32,46 +34,37 @@ class NeofsAuthmateSecret(CliCommand):
         return self._execute_with_password(
             "obtain-secret",
             wallet_password,
-            **{param: param_value for param, param_value in locals().items() if param not in ["self"]},
+            **{
+                param: param_value
+                for param, param_value in locals().items()
+                if param not in ["self", "wallet_password"]
+            },
         )
 
     def issue(
         self,
         wallet: str,
         wallet_password: str,
-        peer: str,
-        bearer_rules: str,
+        rpc_endpoint: str,
         gate_public_key: Union[str, list[str]],
         address: Optional[str] = None,
-        container_id: Optional[str] = None,
-        container_friendly_name: Optional[str] = None,
-        container_placement_policy: Optional[str] = None,
         session_tokens: Optional[str] = None,
+        namespace: Optional[str] = None,
         lifetime: Optional[str] = None,
-        container_policy: Optional[str] = None,
         aws_cli_credentials: Optional[str] = None,
     ) -> CommandResult:
-        """Obtain a secret from NeoFS network
+        """Issue an S3 secret stored in the accessbox.neofs contract.
 
         Args:
             wallet: Path to the wallet.
             wallet_password: Wallet password.
-            address: Address of wallet account.
-            peer: Address of a neofs peer to connect to.
-            bearer_rules: Rules for bearer token as plain json string.
+            rpc_endpoint: Address of FS-chain RPC endpoint to connect to.
             gate_public_key: Public 256r1 key of a gate (send list[str] of keys to use multiple gates).
-            container_id: Auth container id to put the secret into.
-            container_friendly_name: Friendly name of auth container to put the secret into.
-            container_placement_policy: Placement policy of auth container to put the secret into
-                (default: "REP 2 IN X CBF 3 SELECT 2 FROM * AS X").
-            session_tokens: Create session tokens with rules, if the rules are set as 'none', no
-                session tokens will be created.
-            lifetime: Lifetime of tokens. For example 50h30m (note: max time unit is an hour so to
-                set a day you should use 24h). It will be ceil rounded to the nearest amount of
-                epoch. (default: 720h0m0s).
-            container_policy: Mapping AWS storage class to NeoFS storage policy as plain json string
-                or path to json file.
-            aws_cli_credentials: Path to the aws cli credential file.
+            address: Address of wallet account.
+            session_tokens: Session token rules as a JSON string or path to a JSON file.
+            namespace: Namespace for bucket name resolution.
+            lifetime: Lifetime of tokens, e.g. 50h30m (minimum 1m30s, default 720h0m0s).
+            aws_cli_credentials: Path to the AWS CLI credential file.
 
         Returns:
             Command's result.
@@ -79,5 +72,9 @@ class NeofsAuthmateSecret(CliCommand):
         return self._execute_with_password(
             "issue-secret",
             wallet_password,
-            **{param: param_value for param, param_value in locals().items() if param not in ["self"]},
+            **{
+                param: param_value
+                for param, param_value in locals().items()
+                if param not in ["self", "wallet_password"]
+            },
         )
