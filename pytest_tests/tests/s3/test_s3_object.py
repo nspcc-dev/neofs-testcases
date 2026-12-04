@@ -875,9 +875,7 @@ def test_s3_gw_connected_to_tls_node(neofs_env: NeoFSEnv, default_wallet: NodeWa
 
     try:
         with allure.step("Issue S3 credentials for the TLS-backed gateway"):
-            _, _, access_key_id, secret_access_key = init_s3_credentials(
-                default_wallet, neofs_env, s3_gw=s3_gw, placement_policy="REP 1"
-            )
+            access_key_id, secret_access_key = init_s3_credentials(default_wallet, neofs_env, s3_gw=s3_gw)
             client = configure_boto3_client(access_key_id, secret_access_key, f"https://{s3_gw.endpoint}")
 
         bucket = s3_bucket.create_bucket_s3(client, bucket_configuration="rep-1")

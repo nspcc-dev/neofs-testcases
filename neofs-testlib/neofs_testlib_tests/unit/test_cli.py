@@ -1,7 +1,7 @@
 from unittest import TestCase
 from unittest.mock import Mock
 
-from neofs_testlib.cli import NeofsAdm, NeofsCli, NeoGo
+from neofs_testlib.cli import NeofsAdm, NeofsAuthmate, NeofsCli, NeoGo
 from neofs_testlib.cli.cli_command import CliCommand
 from neofs_testlib.shell.interfaces import CommandOptions, InteractiveInput
 
@@ -335,4 +335,49 @@ class TestCli(TestCase):
         shell.exec.assert_called_once_with(
             expected_command,
             options=CommandOptions(interactive_inputs=None, close_stdin=False, timeout=180, check=True, no_log=False),
+        )
+
+    def test_authmate_issue_secret(self):
+        shell = Mock()
+        authmate = NeofsAuthmate(shell=shell, neofs_authmate_exec_path="neofs-s3-authmate")
+        authmate.secret.issue(
+            wallet=self.wallet,
+            wallet_password=self.wallet_password,
+            rpc_endpoint=self.rpc_endpoint,
+            gate_public_key="02abcdef",
+            namespace="ns1",
+            lifetime="1m30s",
+        )
+
+        expected_command = (
+            f"neofs-s3-authmate  issue-secret --wallet '{self.wallet}' "
+            f"--rpc-endpoint '{self.rpc_endpoint}' --gate-public-key '02abcdef' "
+            f"--namespace 'ns1' --lifetime '1m30s'"
+        )
+        shell.exec.assert_called_once_with(
+            expected_command,
+            options=CommandOptions(
+                interactive_inputs=[InteractiveInput(prompt_pattern="assword", input=self.wallet_password)]
+            ),
+        )
+
+    def test_authmate_obtain_secret(self):
+        shell = Mock()
+        authmate = NeofsAuthmate(shell=shell, neofs_authmate_exec_path="neofs-s3-authmate")
+        authmate.secret.obtain(
+            rpc_endpoint=self.rpc_endpoint,
+            gate_wallet="gate.json",
+            access_key_id="contractKeyId",
+            wallet_password=self.wallet_password,
+        )
+
+        expected_command = (
+            f"neofs-s3-authmate  obtain-secret --rpc-endpoint '{self.rpc_endpoint}' "
+            f"--gate-wallet 'gate.json' --access-key-id 'contractKeyId'"
+        )
+        shell.exec.assert_called_once_with(
+            expected_command,
+            options=CommandOptions(
+                interactive_inputs=[InteractiveInput(prompt_pattern="assword", input=self.wallet_password)]
+            ),
         )

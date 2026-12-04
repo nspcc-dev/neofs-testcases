@@ -58,8 +58,13 @@ prometheus:
 
 placement_policy:
   locations:
+    rep-1: "REP 1"
     rep-2: "REP 2"
+    rep-3: "REP 3"
     select: "REP 1 IN X CBF 1 SELECT 1 FROM * AS X"
+    complex: "REP 1 IN X CBF 1 SELECT 1 FROM * AS X"
+    EC: "EC 3/1 CBF 1"
     rep-unsatisfiable: "REP 8"
 
 internal_slicer: {{ internal_slicer }}
+namespace: "{{ namespace }}"
