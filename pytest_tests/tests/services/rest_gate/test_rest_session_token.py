@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import logging
 import os
 import time
@@ -487,18 +488,30 @@ class TestRestSessionTokenV2(TestNeofsRestBase):
                 unsigned_token, user_acc.private_key, user_acc.public_key.to_array(), wallet_connect=False
             )
 
-        with allure.step("Complete extended token without origin - origin must be absent"):
-            token_without_origin = complete_session_token(
-                gw_endpoint, unsigned_token, lock, signature, pub_key, scheme=scheme
-            )
-            parsed_without_origin = parse_session_token_v2(token_without_origin)
-            assert not parsed_without_origin.HasField("origin"), (
-                "Completed token must not embed an origin when it is not supplied at completion"
-            )
+        with allure.step("Complete extended token without origin - signed origin hash must be rejected"):
+            # The unsigned token carries the hash of the origin in its signed body, so
+            # the signature is only valid together with that very origin.
+            with pytest.raises(Exception, match="origin hash must be empty"):
+                complete_session_token(gw_endpoint, unsigned_token, lock, signature, pub_key, scheme=scheme)
 
-        with allure.step("Verify token completed without origin is rejected when used"):
-            resp = get_via_rest_gate(cid, oid, gw_endpoint, session_token=token_without_origin, expect_error=True)
-            assert not resp.ok, "Token completed without origin has a broken delegation chain and must be rejected"
+        with allure.step("Complete extended token with another origin - signature must not match"):
+            other_token = generate_session_token_v2(
+                gw_endpoint, self.owner_wallet, contexts, targets=[user_address], lifetime=1000
+            )
+            other_origin_session_token = extract_session_token_from_bearer(other_token)
+            assert other_origin_session_token != origin_session_token, "Origin tokens must differ"
+            # The signed body carries the hash of the original origin, so replacing
+            # the origin invalidates the signature.
+            with pytest.raises(Exception, match="invalid signature"):
+                complete_session_token(
+                    gw_endpoint,
+                    unsigned_token,
+                    lock,
+                    signature,
+                    pub_key,
+                    scheme=scheme,
+                    origin=other_origin_session_token,
+                )
 
         with allure.step("Complete extended token with origin - origin must be preserved"):
             token_with_origin = complete_session_token(
@@ -510,8 +523,9 @@ class TestRestSessionTokenV2(TestNeofsRestBase):
             )
 
         with allure.step("Verify embedded origin matches the original token"):
+            origin_bytes = base64.standard_b64decode(origin_session_token)
             expected_origin = session_types_pb2.SessionTokenV2()
-            expected_origin.ParseFromString(base64.standard_b64decode(origin_session_token))
+            expected_origin.ParseFromString(origin_bytes)
             assert parsed_with_origin.origin.body.SerializeToString(
                 deterministic=True
             ) == expected_origin.body.SerializeToString(deterministic=True), (
@@ -523,16 +537,10 @@ class TestRestSessionTokenV2(TestNeofsRestBase):
                 "Embedded origin token signature does not match the original token"
             )
 
-        with allure.step("Verify origin is not part of the signed data"):
-            assert parsed_with_origin.body.SerializeToString(
-                deterministic=True
-            ) == parsed_without_origin.body.SerializeToString(deterministic=True), (
-                "Outer token body must be identical regardless of origin (origin is not signed)"
-            )
-            assert parsed_with_origin.signature.SerializeToString(
-                deterministic=True
-            ) == parsed_without_origin.signature.SerializeToString(deterministic=True), (
-                "Outer token signature must be identical regardless of origin (origin is not signed)"
+        with allure.step("Verify origin is bound to the signed data"):
+            assert parsed_with_origin.body.version >= 1, "Delegated token must have version 1 or later"
+            assert parsed_with_origin.body.origin_hash == hashlib.sha256(origin_bytes).digest(), (
+                "Signed token body must carry the SHA-256 hash of the origin token"
             )
 
         with allure.step("Verify extended token with origin works via REST"):
