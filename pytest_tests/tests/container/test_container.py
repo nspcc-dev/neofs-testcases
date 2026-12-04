@@ -3,6 +3,7 @@ import json
 import allure
 import neofs_env.neofs_epoch as neofs_epoch
 import pytest
+from helpers.common import STORAGE_GC_TIME
 from helpers.complex_object_actions import wait_object_replication
 from helpers.container import (
     create_container,
@@ -20,7 +21,8 @@ from helpers.file_helper import generate_file
 from helpers.grpc_responses import CONTAINER_DELETION_TIMED_OUT, NOT_CONTAINER_OWNER, RPC_ERROR
 from helpers.neofs_verbs import delete_object, get_netmap_netinfo, get_object, put_object_to_random_node
 from helpers.node_management import wait_all_storage_nodes_returned
-from helpers.utility import parse_load_report, parse_load_summary, placement_policy_from_container
+from helpers.test_control import wait_for_success
+from helpers.utility import parse_load_report, parse_load_summary, parse_time, placement_policy_from_container
 from helpers.wellknown_acl import PRIVATE_ACL_F, PUBLIC_ACL
 from neo3.wallet import account as neo3_account
 from neofs_env.neofs_env_test_base import TestNeofsBase
@@ -1062,49 +1064,48 @@ class TestContainer(TestNeofsBase):
                     endpoint=self.neofs_env.sn_rpc,
                 )
 
-        with allure.step("Wait for an epoch to pass for estimations to update"):
-            neofs_epoch.wait_until_new_epoch(self.neofs_env, neofs_epoch.get_epoch(self.neofs_env))
-
         with allure.step("Verify estimations after deletion"):
-            load_summary_output = (
-                self.neofs_env.neofs_adm()
-                .fschain.load_summary(rpc_endpoint=f"http://{self.neofs_env.fschain_rpc}")
-                .stdout.strip()
-            )
-            load_summary_entries = parse_load_summary(load_summary_output)
-            matching_entry = next((entry for entry in load_summary_entries if entry[0] == cid), None)
-            assert matching_entry is not None, f"Container {cid} not found in load_summary output after deletion"
-
             remaining_objects = initial_objects_count - objects_to_delete
             expected_regular_objects = int(remaining_objects * object_multiplier)
-
             tombstones_count = int(objects_to_delete * object_multiplier * num_shards_per_sn)
-
             expected_objects = expected_regular_objects + tombstones_count
-
             expected_size = int(remaining_objects * object_size * size_multiplier)
 
-            actual_objects = matching_entry[1]
-            actual_size = matching_entry[2]
-
-            assert actual_objects == expected_objects, (
-                f"Objects count mismatch after deletion for {placement_rule}: "
-                f"expected {expected_objects} (regular: {expected_regular_objects} + tombstones: {tombstones_count}), "
-                f"got {actual_objects}"
-            )
-
-            if "EC" in placement_rule:
-                size_tolerance = 0.05
-                size_diff = abs(actual_size - expected_size)
-                assert size_diff / expected_size <= size_tolerance, (
-                    f"Size mismatch after deletion for {placement_rule}: "
-                    f"expected approximately {expected_size}, got {actual_size} "
-                    f"(difference: {size_diff}, tolerance: {size_tolerance * 100}%)"
+            # One GC pass plus two 20s epochs (and tx margin) for post-GC load reports to settle.
+            @wait_for_success(parse_time(STORAGE_GC_TIME) + 45, 2)
+            def check_estimations_after_delete():
+                load_summary_output = (
+                    self.neofs_env.neofs_adm()
+                    .fschain.load_summary(rpc_endpoint=f"http://{self.neofs_env.fschain_rpc}")
+                    .stdout.strip()
                 )
-            else:
-                assert actual_size == expected_size, (
-                    f"Size mismatch after deletion for {placement_rule}: expected {expected_size}, got {actual_size}"
+                load_summary_entries = parse_load_summary(load_summary_output)
+                matching_entry = next((entry for entry in load_summary_entries if entry[0] == cid), None)
+                assert matching_entry is not None, f"Container {cid} not found in load_summary output after deletion"
+
+                actual_objects = matching_entry[1]
+                actual_size = matching_entry[2]
+
+                assert actual_objects == expected_objects, (
+                    f"Objects count mismatch after deletion for {placement_rule}: "
+                    f"expected {expected_objects} (regular: {expected_regular_objects} + tombstones: {tombstones_count}), "
+                    f"got {actual_objects}"
                 )
+
+                if "EC" in placement_rule:
+                    size_tolerance = 0.05
+                    size_diff = abs(actual_size - expected_size)
+                    assert size_diff / expected_size <= size_tolerance, (
+                        f"Size mismatch after deletion for {placement_rule}: "
+                        f"expected approximately {expected_size}, got {actual_size} "
+                        f"(difference: {size_diff}, tolerance: {size_tolerance * 100}%)"
+                    )
+                else:
+                    assert actual_size == expected_size, (
+                        f"Size mismatch after deletion for {placement_rule}: expected {expected_size}, got {actual_size}"
+                    )
+
+            check_estimations_after_delete()
 
     @pytest.mark.parametrize(
         "placement_rule,object_multiplier,size_multiplier",
