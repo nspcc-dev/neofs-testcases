@@ -429,7 +429,8 @@ def create_container(
     basic_acl: str,
     session_token: str,
     wallet_connect=False,
-) -> str:
+    expect_error: bool = False,
+) -> Union[str, requests.Response]:
     """
     Create container via REST gateway using session token v2.
 
@@ -440,9 +441,10 @@ def create_container(
         basic_acl: Basic ACL string
         session_token: Complete signed session token (base64 encoded)
         wallet_connect: Use WalletConnect signature scheme
+        expect_error: If True, return the raw response on error instead of raising.
 
     Returns:
-        str: Container ID
+        str: Container ID, or the raw response on error when ``expect_error`` is True.
     """
     request = f"{endpoint}/containers"
     body = {
@@ -461,6 +463,8 @@ def create_container(
     resp = requests.post(request, json=body, headers=headers, params=params, timeout=60)
 
     if not resp.ok:
+        if expect_error:
+            return resp
         raise Exception(
             f"""Failed to create container via REST gate:
                 request: {resp.request.path_url},
