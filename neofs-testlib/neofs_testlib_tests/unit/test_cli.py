@@ -1,7 +1,7 @@
 from unittest import TestCase
 from unittest.mock import Mock
 
-from neofs_testlib.cli import NeofsAdm, NeofsCli, NeoGo
+from neofs_testlib.cli import NeofsAdm, NeofsAuthmate, NeofsCli, NeoGo
 from neofs_testlib.cli.cli_command import CliCommand
 from neofs_testlib.shell.interfaces import CommandOptions, InteractiveInput
 
@@ -335,4 +335,105 @@ class TestCli(TestCase):
         shell.exec.assert_called_once_with(
             expected_command,
             options=CommandOptions(interactive_inputs=None, close_stdin=False, timeout=180, check=True, no_log=False),
+        )
+
+    def test_authmate_issue_secret_legacy(self):
+        shell = Mock()
+        authmate = NeofsAuthmate(shell=shell, neofs_authmate_exec_path="neofs-s3-authmate")
+        authmate.secret.issue(
+            wallet=self.wallet,
+            wallet_password=self.wallet_password,
+            gate_public_key="02abcdef",
+            peer="node1:8080",
+            container_friendly_name="auth-bucket",
+            container_placement_policy="REP 1",
+            container_policy="container_policy.json",
+        )
+
+        expected_command = (
+            f"neofs-s3-authmate  issue-secret --wallet '{self.wallet}' "
+            f"--gate-public-key '02abcdef' --peer 'node1:8080' "
+            f"--container-friendly-name 'auth-bucket' "
+            f"--container-placement-policy 'REP 1' "
+            f"--container-policy 'container_policy.json'"
+        )
+        shell.exec.assert_called_once_with(
+            expected_command,
+            options=CommandOptions(
+                interactive_inputs=[InteractiveInput(prompt_pattern="assword", input=self.wallet_password)]
+            ),
+        )
+
+    def test_authmate_issue_secret_contract(self):
+        shell = Mock()
+        authmate = NeofsAuthmate(shell=shell, neofs_authmate_exec_path="neofs-s3-authmate")
+        authmate.secret.issue(
+            wallet=self.wallet,
+            wallet_password=self.wallet_password,
+            gate_public_key="02abcdef",
+            contract_access_box=True,
+            rpc_endpoint=self.rpc_endpoint,
+            namespace="ns1",
+            lifetime="1m30s",
+        )
+
+        expected_command = (
+            f"neofs-s3-authmate  issue-secret --wallet '{self.wallet}' "
+            f"--gate-public-key '02abcdef' --lifetime '1m30s' "
+            f"--contract-access-box --rpc-endpoint '{self.rpc_endpoint}' --namespace 'ns1'"
+        )
+        shell.exec.assert_called_once_with(
+            expected_command,
+            options=CommandOptions(
+                interactive_inputs=[InteractiveInput(prompt_pattern="assword", input=self.wallet_password)]
+            ),
+        )
+
+    def test_authmate_obtain_secret_legacy(self):
+        shell = Mock()
+        authmate = NeofsAuthmate(shell=shell, neofs_authmate_exec_path="neofs-s3-authmate")
+        authmate.secret.obtain(
+            wallet=self.wallet,
+            wallet_password=self.wallet_password,
+            peer="node1:8080",
+            gate_wallet="gate.json",
+            access_key_id="cid0oid",
+            rpc_endpoint=self.rpc_endpoint,
+            gate_wallet_password="gate-password",
+        )
+
+        expected_command = (
+            f"neofs-s3-authmate  obtain-secret --wallet '{self.wallet}' "
+            f"--peer 'node1:8080' --gate-wallet 'gate.json' "
+            f"--access-key-id 'cid0oid' --rpc-endpoint '{self.rpc_endpoint}'"
+        )
+        shell.exec.assert_called_once_with(
+            expected_command,
+            options=CommandOptions(
+                interactive_inputs=[
+                    InteractiveInput(prompt_pattern="assword", input=self.wallet_password),
+                    InteractiveInput(prompt_pattern="assword", input="gate-password"),
+                ]
+            ),
+        )
+
+    def test_authmate_obtain_secret_contract(self):
+        shell = Mock()
+        authmate = NeofsAuthmate(shell=shell, neofs_authmate_exec_path="neofs-s3-authmate")
+        authmate.secret.obtain(
+            rpc_endpoint=self.rpc_endpoint,
+            gate_wallet="gate.json",
+            access_key_id="contractKeyId",
+            wallet_password=self.wallet_password,
+        )
+
+        expected_command = (
+            f"neofs-s3-authmate  obtain-secret --gate-wallet 'gate.json' "
+            f"--access-key-id 'contractKeyId' --rpc-endpoint '{self.rpc_endpoint}'"
+        )
+        shell.exec.assert_called_once_with(
+            expected_command,
+            options=CommandOptions(
+                interactive_inputs=[InteractiveInput(prompt_pattern="assword", input=self.wallet_password)]
+            ),
         )
