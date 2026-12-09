@@ -6,6 +6,8 @@ from typing import Optional
 
 import allure
 from dateutil.parser import parse
+from helpers.aws_cli_client import AwsCliClient
+from helpers.file_helper import generate_file_with_content
 from s3 import s3_bucket, s3_object
 
 logger = logging.getLogger("NeoLogger")
@@ -140,6 +142,37 @@ def check_tags_by_object(
 def check_tags_by_bucket(s3_client, bucket: str, expected_tags: list, unexpected_tags: Optional[list] = None) -> None:
     actual_tags = s3_bucket.get_bucket_tagging(s3_client, bucket)
     assert_tags(expected_tags=expected_tags, unexpected_tags=unexpected_tags, actual_tags=actual_tags)
+
+
+def put_object_payload(s3_client, bucket: str, object_key: str, payload: bytes, **kwargs) -> None:
+    """Put ``payload`` as an S3 object. Extra keywords are PutObject parameters."""
+    file_path = generate_file_with_content(len(payload), content=payload)
+    s3_object.put_object_s3(s3_client, bucket, file_path, object_key, **kwargs)
+
+
+def tagging_count(response: dict) -> int:
+    """Return ``x-amz-tagging-count``.
+
+    GetObject models ``TagCount`` for both boto3 and the AWS CLI. HeadObject does
+    not: boto3 keeps the header in ``ResponseMetadata["HTTPHeaders"]``, and the
+    AWS CLI omits it.
+    """
+    if "TagCount" in response:
+        return int(response["TagCount"])
+    headers = response["ResponseMetadata"]["HTTPHeaders"]
+    return int(headers["x-amz-tagging-count"])
+
+
+def assert_object_with_tag_count(s3_client, bucket: str, object_key: str, payload: bytes, tag_count: int) -> None:
+    """Head and get return ``payload``, and get reports ``x-amz-tagging-count``."""
+    head = s3_object.head_object_s3(s3_client, bucket, object_key)
+    assert int(head["ContentLength"]) == len(payload), head
+    if not isinstance(s3_client, AwsCliClient):
+        assert tagging_count(head) == tag_count, head
+
+    content, response = s3_object.get_object_s3(s3_client, bucket, object_key, with_content=True)
+    assert tagging_count(response) == tag_count, response
+    assert content == payload
 
 
 def assert_object_lock_mode(
