@@ -89,8 +89,20 @@ class AwsCliClient:
         output = _cmd_run(cmd)
         return self._to_json(output)
 
-    def list_objects(self, Bucket: str) -> dict:
+    def list_objects(
+        self,
+        Bucket: str,
+        EncodingType: Optional[str] = None,
+        Prefix: Optional[str] = None,
+        Delimiter: Optional[str] = None,
+    ) -> dict:
         cmd = f"{aws_binary_path} {self.common_flags} s3api list-objects --bucket {Bucket} --endpoint {self.s3gate_endpoint}"
+        if EncodingType is not None:
+            cmd += f" --encoding-type {shlex.quote(EncodingType)}"
+        if Prefix is not None:
+            cmd += f" --prefix {shlex.quote(Prefix)}"
+        if Delimiter is not None:
+            cmd += f" --delimiter {shlex.quote(Delimiter)}"
         output = _cmd_run(cmd)
         return self._to_json(output)
 
@@ -101,6 +113,9 @@ class AwsCliClient:
         MaxItems: Optional[int] = None,
         PageSize: Optional[int] = None,
         StartingToken: Optional[str] = None,
+        EncodingType: Optional[str] = None,
+        Prefix: Optional[str] = None,
+        Delimiter: Optional[str] = None,
     ) -> dict:
         common_flags = self.common_flags
         if MaxKeys or MaxItems or PageSize or StartingToken:
@@ -115,6 +130,12 @@ class AwsCliClient:
             cmd += f" --page-size {PageSize}"
         if StartingToken:
             cmd += f" --starting-token {StartingToken}"
+        if EncodingType is not None:
+            cmd += f" --encoding-type {shlex.quote(EncodingType)}"
+        if Prefix is not None:
+            cmd += f" --prefix {shlex.quote(Prefix)}"
+        if Delimiter is not None:
+            cmd += f" --delimiter {shlex.quote(Delimiter)}"
 
         output = _cmd_run(cmd)
         return self._to_json(output)
@@ -213,10 +234,15 @@ class AwsCliClient:
         ObjectLockRetainUntilDate: Optional[datetime] = None,
         GrantFullControl: Optional[str] = None,
         GrantRead: Optional[str] = None,
+        ContentType: Optional[str] = None,
+        CacheControl: Optional[str] = None,
+        ContentDisposition: Optional[str] = None,
+        ContentEncoding: Optional[str] = None,
+        ContentLanguage: Optional[str] = None,
     ) -> dict:
         cmd = (
-            f"{aws_binary_path} {self.common_flags} s3api put-object --bucket {Bucket} --key {Key} "
-            f"--body {Body} --endpoint {self.s3gate_endpoint}"
+            f"{aws_binary_path} {self.common_flags} s3api put-object --bucket {Bucket} --key {shlex.quote(Key)} "
+            f"--body {shlex.quote(Body)} --endpoint {self.s3gate_endpoint}"
         )
         if Metadata:
             cmd += " --metadata"
@@ -234,6 +260,16 @@ class AwsCliClient:
             cmd += f" --grant-full-control '{GrantFullControl}'"
         if GrantRead:
             cmd += f" --grant-read {GrantRead}"
+        if ContentType is not None:
+            cmd += f" --content-type {shlex.quote(ContentType)}"
+        if CacheControl is not None:
+            cmd += f" --cache-control {shlex.quote(CacheControl)}"
+        if ContentDisposition is not None:
+            cmd += f" --content-disposition {shlex.quote(ContentDisposition)}"
+        if ContentEncoding is not None:
+            cmd += f" --content-encoding {shlex.quote(ContentEncoding)}"
+        if ContentLanguage is not None:
+            cmd += f" --content-language {shlex.quote(ContentLanguage)}"
         output = _cmd_run(cmd, LONG_TIMEOUT)
         return self._to_json(output)
 
@@ -247,7 +283,7 @@ class AwsCliClient:
     ) -> dict:
         version = f" --version-id {VersionId}" if VersionId else ""
         cmd = (
-            f"{aws_binary_path} {self.common_flags} s3api head-object --bucket {Bucket} --key {Key} "
+            f"{aws_binary_path} {self.common_flags} s3api head-object --bucket {Bucket} --key {shlex.quote(Key)} "
             f"{version} --endpoint {self.s3gate_endpoint}"
         )
         if IfMatch is not None:
@@ -269,7 +305,7 @@ class AwsCliClient:
     ) -> dict:
         version = f" --version-id {VersionId}" if VersionId else ""
         cmd = (
-            f"{aws_binary_path} {self.common_flags} s3api get-object --bucket {Bucket} --key {Key} "
+            f"{aws_binary_path} {self.common_flags} s3api get-object --bucket {Bucket} --key {shlex.quote(Key)} "
             f"{version} {file_path} --endpoint {self.s3gate_endpoint}"
         )
         if Range:

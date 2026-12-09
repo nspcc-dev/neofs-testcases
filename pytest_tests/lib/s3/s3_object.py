@@ -29,9 +29,23 @@ ACL_COPY = [
 
 
 @allure.step("List objects S3 v2")
-def list_objects_s3_v2(s3_client, bucket: str, full_output: bool = False) -> list:
+def list_objects_s3_v2(
+    s3_client,
+    bucket: str,
+    full_output: bool = False,
+    encoding_type: Optional[str] = None,
+    prefix: Optional[str] = None,
+    delimiter: Optional[str] = None,
+) -> list:
     try:
-        response = s3_client.list_objects_v2(Bucket=bucket)
+        params = {"Bucket": bucket}
+        if encoding_type is not None:
+            params["EncodingType"] = encoding_type
+        if prefix is not None:
+            params["Prefix"] = prefix
+        if delimiter is not None:
+            params["Delimiter"] = delimiter
+        response = s3_client.list_objects_v2(**params)
         content = response.get("Contents", [])
         log_command_execution("S3 v2 List objects result", response)
         obj_list = []
@@ -48,9 +62,23 @@ def list_objects_s3_v2(s3_client, bucket: str, full_output: bool = False) -> lis
 
 
 @allure.step("List objects S3")
-def list_objects_s3(s3_client, bucket: str, full_output: bool = False) -> list:
+def list_objects_s3(
+    s3_client,
+    bucket: str,
+    full_output: bool = False,
+    encoding_type: Optional[str] = None,
+    prefix: Optional[str] = None,
+    delimiter: Optional[str] = None,
+) -> list:
     try:
-        response = s3_client.list_objects(Bucket=bucket)
+        params = {"Bucket": bucket}
+        if encoding_type is not None:
+            params["EncodingType"] = encoding_type
+        if prefix is not None:
+            params["Prefix"] = prefix
+        if delimiter is not None:
+            params["Delimiter"] = delimiter
+        response = s3_client.list_objects(**params)
         content = response.get("Contents", [])
         log_command_execution("S3 List objects result", response)
         obj_list = []
