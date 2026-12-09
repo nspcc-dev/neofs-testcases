@@ -121,11 +121,22 @@ def put_object_s3(s3_client, bucket: str, filepath: str, filename: str = "", **k
 
 
 @allure.step("Head object S3")
-def head_object_s3(s3_client, bucket: str, object_key: str, version_id: Optional[str] = None):
+def head_object_s3(
+    s3_client,
+    bucket: str,
+    object_key: str,
+    version_id: Optional[str] = None,
+    if_match: Optional[str] = None,
+    if_none_match: Optional[str] = None,
+):
     try:
         params = {"Bucket": bucket, "Key": object_key}
         if version_id:
             params["VersionId"] = version_id
+        if if_match is not None:
+            params["IfMatch"] = if_match
+        if if_none_match is not None:
+            params["IfNoneMatch"] = if_none_match
         response = s3_client.head_object(**params)
         log_command_execution("S3 Head object result", response)
         return response
@@ -260,7 +271,15 @@ def get_object_acl_s3(s3_client, bucket: str, object_key: str, version_id: Optio
 
 
 @allure.step("Copy object S3")
-def copy_object_s3(s3_client, bucket: str, object_key: str, bucket_dst: Optional[str] = None, **kwargs) -> str:
+def copy_object_s3(
+    s3_client,
+    bucket: str,
+    object_key: str,
+    bucket_dst: Optional[str] = None,
+    copy_source_if_match: Optional[str] = None,
+    copy_source_if_none_match: Optional[str] = None,
+    **kwargs,
+) -> str:
     filename = os.path.join(os.getcwd(), str(uuid.uuid4()))
     try:
         params = {
@@ -278,6 +297,10 @@ def copy_object_s3(s3_client, bucket: str, object_key: str, bucket_dst: Optional
             params.update({"TaggingDirective": kwargs["tagging_directive"]})
         if "tagging_directive" in kwargs.keys() and "tagging" in kwargs.keys():
             params.update({"Tagging": kwargs["tagging"]})
+        if copy_source_if_match is not None:
+            params["CopySourceIfMatch"] = copy_source_if_match
+        if copy_source_if_none_match is not None:
+            params["CopySourceIfNoneMatch"] = copy_source_if_none_match
         response = s3_client.copy_object(**params)
         log_command_execution("S3 Copy objects result", response)
         return filename
@@ -304,6 +327,8 @@ def get_object_s3(
     range: Optional[list | str] = None,
     part_number: Optional[int] = None,
     full_output: bool = False,
+    if_match: Optional[str] = None,
+    if_none_match: Optional[str] = None,
 ):
     filename = os.path.join(get_assets_dir_path(), str(uuid.uuid4()))
     try:
@@ -319,6 +344,10 @@ def get_object_s3(
 
         if part_number:
             params["PartNumber"] = part_number
+        if if_match is not None:
+            params["IfMatch"] = if_match
+        if if_none_match is not None:
+            params["IfNoneMatch"] = if_none_match
 
         response = s3_client.get_object(**params)
         log_command_execution("S3 Get objects result", response)
@@ -436,16 +465,28 @@ def upload_part_s3(s3_client, bucket_name: str, object_key: str, upload_id: str,
 
 @allure.step("Upload copy part S3")
 def upload_part_copy_s3(
-    s3_client, bucket_name: str, object_key: str, upload_id: str, part_num: int, copy_source: str
+    s3_client,
+    bucket_name: str,
+    object_key: str,
+    upload_id: str,
+    part_num: int,
+    copy_source: str,
+    copy_source_if_match: Optional[str] = None,
+    copy_source_if_none_match: Optional[str] = None,
 ) -> str:
     try:
-        response = s3_client.upload_part_copy(
-            UploadId=upload_id,
-            Bucket=bucket_name,
-            Key=object_key,
-            PartNumber=part_num,
-            CopySource=copy_source,
-        )
+        params = {
+            "UploadId": upload_id,
+            "Bucket": bucket_name,
+            "Key": object_key,
+            "PartNumber": part_num,
+            "CopySource": copy_source,
+        }
+        if copy_source_if_match is not None:
+            params["CopySourceIfMatch"] = copy_source_if_match
+        if copy_source_if_none_match is not None:
+            params["CopySourceIfNoneMatch"] = copy_source_if_none_match
+        response = s3_client.upload_part_copy(**params)
         log_command_execution("S3 Upload copy part", response)
         assert response.get("CopyPartResult").get("ETag"), f"Expected ETag in response:\n{response}"
 
@@ -546,6 +587,25 @@ def delete_object_tagging(s3_client, bucket_name: str, object_key: str):
         raise Exception(f"Got error during delete object tagging: {err}") from err
 
 
+def _boto3_get_object_attributes(s3_client, params: dict, headers: dict) -> dict:
+    """Call GetObjectAttributes and attach headers boto3's model does not expose.
+
+    The headers are registered on ``before-sign`` so they are included in the SigV4
+    canonical request. The installed AWS CLI has no ``--if-match`` flag for this call.
+    """
+
+    def _add_headers(request, **kwargs):
+        for name, value in headers.items():
+            request.headers[name] = value
+
+    event_name = "before-sign.s3.GetObjectAttributes"
+    s3_client.meta.events.register(event_name, _add_headers)
+    try:
+        return s3_client.get_object_attributes(**params)
+    finally:
+        s3_client.meta.events.unregister(event_name, _add_headers)
+
+
 @allure.step("Get object attributes")
 def get_object_attributes(
     s3_client,
@@ -556,19 +616,43 @@ def get_object_attributes(
     max_parts: Optional[int] = None,
     part_number: Optional[int] = None,
     get_full_resp: bool = True,
+    if_match: Optional[str] = None,
+    if_none_match: Optional[str] = None,
 ) -> dict:
     try:
+        conditional_headers = {}
+        if if_match is not None:
+            conditional_headers["If-Match"] = if_match
+        if if_none_match is not None:
+            conditional_headers["If-None-Match"] = if_none_match
+
         if not isinstance(s3_client, AwsCliClient):
-            logger.warning("Method get_object_attributes is not supported by boto3 client")
-            return {}
-        response = s3_client.get_object_attributes(
-            bucket_name,
-            object_key,
-            *attributes,
-            version_id=version_id,
-            max_parts=max_parts,
-            part_number=part_number,
-        )
+            if not conditional_headers:
+                logger.warning("Method get_object_attributes is not supported by boto3 client")
+                return {}
+            params = {
+                "Bucket": bucket_name,
+                "Key": object_key,
+                "ObjectAttributes": list(attributes),
+            }
+            if version_id:
+                params["VersionId"] = version_id
+            if max_parts is not None:
+                params["MaxParts"] = max_parts
+            if part_number is not None:
+                params["PartNumberMarker"] = part_number
+            response = _boto3_get_object_attributes(s3_client, params, conditional_headers)
+        else:
+            if conditional_headers:
+                raise RuntimeError("AWS CLI get-object-attributes cannot send If-Match or If-None-Match")
+            response = s3_client.get_object_attributes(
+                bucket_name,
+                object_key,
+                *attributes,
+                version_id=version_id,
+                max_parts=max_parts,
+                part_number=part_number,
+            )
         log_command_execution("S3 Get object attributes", response)
         for attr in attributes:
             assert attr in response, f"Expected attribute {attr} in {response}"
@@ -579,7 +663,10 @@ def get_object_attributes(
             return response.get(attributes[0])
 
     except ClientError as err:
-        raise Exception(f"Got error during get object attributes: {err}") from err
+        raise Exception(
+            f"Got error during get object attributes: {err}\n"
+            f"Http status code: {err.response['ResponseMetadata']['HTTPStatusCode']}"
+        ) from err
 
 
 def _make_objs_dict(key_names):

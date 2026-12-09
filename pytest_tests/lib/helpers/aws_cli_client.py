@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import shlex
 from datetime import datetime
 from typing import Optional
 
@@ -169,6 +170,8 @@ class AwsCliClient:
         Metadata: Optional[dict] = None,
         TaggingDirective: Optional[str] = None,
         Tagging: Optional[str] = None,
+        CopySourceIfMatch: Optional[str] = None,
+        CopySourceIfNoneMatch: Optional[str] = None,
     ) -> dict:
         cmd = (
             f"{aws_binary_path} {self.common_flags} s3api copy-object --copy-source {CopySource} "
@@ -186,6 +189,10 @@ class AwsCliClient:
             cmd += f" --tagging-directive {TaggingDirective}"
         if Tagging:
             cmd += f" --tagging {Tagging}"
+        if CopySourceIfMatch is not None:
+            cmd += f" --copy-source-if-match {shlex.quote(CopySourceIfMatch)}"
+        if CopySourceIfNoneMatch is not None:
+            cmd += f" --copy-source-if-none-match {shlex.quote(CopySourceIfNoneMatch)}"
         output = _cmd_run(cmd, LONG_TIMEOUT)
         return self._to_json(output)
 
@@ -230,12 +237,23 @@ class AwsCliClient:
         output = _cmd_run(cmd, LONG_TIMEOUT)
         return self._to_json(output)
 
-    def head_object(self, Bucket: str, Key: str, VersionId: str = None) -> dict:
+    def head_object(
+        self,
+        Bucket: str,
+        Key: str,
+        VersionId: str = None,
+        IfMatch: Optional[str] = None,
+        IfNoneMatch: Optional[str] = None,
+    ) -> dict:
         version = f" --version-id {VersionId}" if VersionId else ""
         cmd = (
             f"{aws_binary_path} {self.common_flags} s3api head-object --bucket {Bucket} --key {Key} "
             f"{version} --endpoint {self.s3gate_endpoint}"
         )
+        if IfMatch is not None:
+            cmd += f" --if-match {shlex.quote(IfMatch)}"
+        if IfNoneMatch is not None:
+            cmd += f" --if-none-match {shlex.quote(IfNoneMatch)}"
         output = _cmd_run(cmd)
         return self._to_json(output)
 
@@ -246,6 +264,8 @@ class AwsCliClient:
         file_path: str,
         VersionId: Optional[str] = None,
         Range: Optional[str] = None,
+        IfMatch: Optional[str] = None,
+        IfNoneMatch: Optional[str] = None,
     ) -> dict:
         version = f" --version-id {VersionId}" if VersionId else ""
         cmd = (
@@ -254,6 +274,10 @@ class AwsCliClient:
         )
         if Range:
             cmd += f" --range {Range}"
+        if IfMatch is not None:
+            cmd += f" --if-match {shlex.quote(IfMatch)}"
+        if IfNoneMatch is not None:
+            cmd += f" --if-none-match {shlex.quote(IfNoneMatch)}"
         output = _cmd_run(cmd, REGULAR_TIMEOUT)
         return self._to_json(output)
 
@@ -533,12 +557,25 @@ class AwsCliClient:
         output = _cmd_run(cmd, LONG_TIMEOUT)
         return self._to_json(output)
 
-    def upload_part_copy(self, UploadId: str, Bucket: str, Key: str, PartNumber: int, CopySource: str) -> dict:
+    def upload_part_copy(
+        self,
+        UploadId: str,
+        Bucket: str,
+        Key: str,
+        PartNumber: int,
+        CopySource: str,
+        CopySourceIfMatch: Optional[str] = None,
+        CopySourceIfNoneMatch: Optional[str] = None,
+    ) -> dict:
         cmd = (
             f"{aws_binary_path} {self.common_flags} s3api upload-part-copy --bucket {Bucket} --key {Key} "
             f"--upload-id {UploadId} --part-number {PartNumber} --copy-source {CopySource} "
             f"--endpoint-url {self.s3gate_endpoint}"
         )
+        if CopySourceIfMatch is not None:
+            cmd += f" --copy-source-if-match {shlex.quote(CopySourceIfMatch)}"
+        if CopySourceIfNoneMatch is not None:
+            cmd += f" --copy-source-if-none-match {shlex.quote(CopySourceIfNoneMatch)}"
         output = _cmd_run(cmd, LONG_TIMEOUT)
         return self._to_json(output)
 
