@@ -1,10 +1,13 @@
 import io
 import json
 import logging
+import os
+import shlex
 import subprocess
 import sys
 import time
 import zipfile
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -12,21 +15,43 @@ import allure
 import requests
 from cryptography import x509
 from cryptography.x509.oid import NameOID
+from helpers.common import get_assets_dir_path
 from neofs_testlib.env.env import NeoFSEnv
 from neofs_testlib.shell import CommandOptions
 
 logger = logging.getLogger("NeoLogger")
 
 NEXUS_DOCKER_IMAGE = "sonatype/nexus3:3.99.0"
-NEXUS_URL = "http://localhost:8081"
-NEXUS_DOCKER_CONTAINER_NAME = "nexus"
-NEXUS_DOCKER_VOLUME_NAME = "nexus-data"
 ADMIN_USER = "admin"
 BLOB_STORE_NAME = "s3-blob-store"
 RAW_REPOSITORY = "raw-s3"
 MAVEN_REPOSITORY = "maven-s3"
 MAVEN_GROUP = "org.example"
 MAVEN_ARTIFACT = "demo"
+
+
+@dataclass
+class NexusInstance:
+    container_name: str
+    volume_name: str
+    port: int
+    url: str
+    logs_path: str
+    admin_password: str = ""
+
+
+def _new_nexus_instance() -> NexusInstance:
+    worker_id = os.getenv("PYTEST_XDIST_WORKER", "master")
+    suffix = f"{worker_id}-{os.getpid()}"
+    port = int(NeoFSEnv.get_available_port())
+    container_name = f"nexus-{suffix}"
+    return NexusInstance(
+        container_name=container_name,
+        volume_name=f"nexus-data-{suffix}",
+        port=port,
+        url=f"http://localhost:{port}",
+        logs_path=os.path.join(get_assets_dir_path(), f"{container_name}_logs.txt"),
+    )
 
 
 @lru_cache(maxsize=1)
@@ -53,73 +78,94 @@ def certificate_hostname(cert_path: str) -> str:
     return str(common_names[0].value)
 
 
-def _nexus_network_args(s3_hostname: str) -> str:
+def _nexus_network_args(s3_hostname: str, port: int) -> str:
     # macOS Docker does not share the host network namespace with the JVM.
     if sys.platform == "darwin":
-        return f"--publish 8081:8081 --add-host {s3_hostname}:host-gateway"
-    return f"--network host --add-host {s3_hostname}:127.0.0.1"
+        return f"--publish {port}:8081 --add-host {s3_hostname}:host-gateway"
+    return (
+        f"--network host --add-host {s3_hostname}:127.0.0.1 "
+        f'-e INSTALL4J_ADD_VM_PARAMS="-Djava.util.prefs.userRoot=/nexus-data/javaprefs -Dapplication-port={port}"'
+    )
 
 
 def nexus_auth(admin_password: str):
     return (ADMIN_USER, admin_password)
 
 
-def _trust_s3_gateway_certificate(neofs_env: NeoFSEnv, cert_path: str):
-    neofs_env.shell.exec(f"docker cp {cert_path} {NEXUS_DOCKER_CONTAINER_NAME}:/tmp/s3gw.crt")
+def _trust_s3_gateway_certificate(neofs_env: NeoFSEnv, nexus: NexusInstance, cert_path: str):
+    neofs_env.shell.exec(f"docker cp {cert_path} {nexus.container_name}:/tmp/s3gw.crt")
     neofs_env.shell.exec(
-        f"docker exec -u root {NEXUS_DOCKER_CONTAINER_NAME} keytool -importcert -noprompt "
+        f"docker exec -u root {nexus.container_name} keytool -importcert -noprompt "
         "-alias neofs-s3-gw -file /tmp/s3gw.crt -cacerts -storepass changeit"
     )
-    neofs_env.shell.exec(f"docker restart {NEXUS_DOCKER_CONTAINER_NAME}")
+    neofs_env.shell.exec(f"docker restart {nexus.container_name}")
 
 
 @allure.step("Start Nexus")
-def start_nexus(neofs_env: NeoFSEnv, s3_hostname: str, cert_path: str) -> str:
-    neofs_env.shell.exec(f"docker rm -f {NEXUS_DOCKER_CONTAINER_NAME}", options=CommandOptions(check=False))
-    neofs_env.shell.exec(f"docker volume rm {NEXUS_DOCKER_VOLUME_NAME}", options=CommandOptions(check=False))
-    neofs_env.shell.exec(
-        f"docker run -d {_nexus_network_args(s3_hostname)} --name {NEXUS_DOCKER_CONTAINER_NAME} "
-        f"-v {NEXUS_DOCKER_VOLUME_NAME}:/{NEXUS_DOCKER_VOLUME_NAME} {NEXUS_DOCKER_IMAGE}"
-    )
-    _trust_s3_gateway_certificate(neofs_env, cert_path)
-    time.sleep(60)
-    admin_password = get_nexus_admin_password(neofs_env)
-    assert ensure_nexus_running(admin_password), "Nexus is not running"
-    accept_eula(admin_password)
-    allow_s3_endpoint(admin_password, s3_hostname)
-    return admin_password
+def start_nexus(neofs_env: NeoFSEnv, s3_hostname: str, cert_path: str) -> NexusInstance:
+    nexus = _new_nexus_instance()
+    neofs_env.shell.exec(f"docker rm -f {nexus.container_name}", options=CommandOptions(check=False))
+    neofs_env.shell.exec(f"docker volume rm {nexus.volume_name}", options=CommandOptions(check=False))
+    try:
+        neofs_env.shell.exec(
+            f"docker run -d {_nexus_network_args(s3_hostname, nexus.port)} --name {nexus.container_name} "
+            f"-v {nexus.volume_name}:/nexus-data {NEXUS_DOCKER_IMAGE}"
+        )
+        _trust_s3_gateway_certificate(neofs_env, nexus, cert_path)
+        time.sleep(60)
+        nexus.admin_password = get_nexus_admin_password(neofs_env, nexus)
+        assert ensure_nexus_running(nexus), "Nexus is not running"
+        accept_eula(nexus)
+        allow_s3_endpoint(nexus, s3_hostname)
+        return nexus
+    except BaseException:
+        try:
+            stop_nexus(neofs_env, nexus)
+        except Exception as cleanup_exc:
+            logger.warning(f"Failed to clean up Nexus {nexus.container_name} after startup error: {cleanup_exc}")
+        raise
 
 
 @allure.step("Stop Nexus")
-def stop_nexus(neofs_env: NeoFSEnv):
-    nexus_logs_file = "nexus_logs.txt"
-    neofs_env.shell.exec(f"docker logs {NEXUS_DOCKER_CONTAINER_NAME} > {nexus_logs_file} 2>&1")
-    neofs_env.shell.exec(f"docker stop {NEXUS_DOCKER_CONTAINER_NAME}")
-    neofs_env.shell.exec(f"docker rm {NEXUS_DOCKER_CONTAINER_NAME}")
-    neofs_env.shell.exec(f"docker volume rm {NEXUS_DOCKER_VOLUME_NAME}")
-    allure.attach.file(nexus_logs_file, name="nexus logs", extension="txt")
+def stop_nexus(neofs_env: NeoFSEnv, nexus: NexusInstance):
+    logs_path = Path(nexus.logs_path)
+    logs_path.parent.mkdir(parents=True, exist_ok=True)
+    no_check = CommandOptions(check=False)
+    logs_result = neofs_env.shell.exec(
+        f"docker logs {nexus.container_name} > {shlex.quote(str(logs_path))} 2>&1",
+        options=no_check,
+    )
+    neofs_env.shell.exec(f"docker stop {nexus.container_name}", options=no_check)
+    neofs_env.shell.exec(f"docker rm -f {nexus.container_name}", options=no_check)
+    neofs_env.shell.exec(f"docker volume rm {nexus.volume_name}", options=no_check)
+    if logs_result.return_code == 0 and logs_path.is_file():
+        allure.attach.file(str(logs_path), name="nexus logs", extension="txt")
 
 
-def ensure_nexus_running(admin_password: str):
+def ensure_nexus_running(nexus: NexusInstance) -> bool:
     retries = 20
     for attempt in range(retries):
         try:
-            response = requests.get(f"{NEXUS_URL}/service/rest/v1/status", auth=nexus_auth(admin_password))
+            response = requests.get(
+                f"{nexus.url}/service/rest/v1/status",
+                auth=nexus_auth(nexus.admin_password),
+                timeout=10,
+            )
             if response.status_code == 200:
                 logger.info("Nexus is up and running.")
                 return True
             logger.info(f"Status Code: {response.status_code}, Response: {response.text}")
-        except requests.ConnectionError:
-            pass
+        except requests.RequestException as exc:
+            logger.info(f"Nexus status check error: {exc}")
         logger.info(f"Attempt {attempt + 1}/{retries} failed. Retrying...")
         time.sleep(10)
     logger.info("Nexus is not running after several attempts.")
     return False
 
 
-def accept_eula(admin_password: str):
+def accept_eula(nexus: NexusInstance):
     # Nexus 3.99 Community Edition rejects repository uploads until the EULA is accepted.
-    eula = requests.get(f"{NEXUS_URL}/service/rest/v1/system/eula", auth=nexus_auth(admin_password))
+    eula = requests.get(f"{nexus.url}/service/rest/v1/system/eula", auth=nexus_auth(nexus.admin_password))
     if eula.status_code != 200:
         raise AssertionError(f"Failed to read EULA. Status code: {eula.status_code}, Response: {eula.text}")
     body = eula.json()
@@ -127,8 +173,8 @@ def accept_eula(admin_password: str):
         return
     body["accepted"] = True
     response = requests.post(
-        f"{NEXUS_URL}/service/rest/v1/system/eula",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/service/rest/v1/system/eula",
+        auth=nexus_auth(nexus.admin_password),
         headers={"Content-Type": "application/json"},
         data=json.dumps(body),
     )
@@ -136,12 +182,12 @@ def accept_eula(admin_password: str):
         raise AssertionError(f"Failed to accept EULA. Status code: {response.status_code}, Response: {response.text}")
 
 
-def allow_s3_endpoint(admin_password: str, hostname: str):
+def allow_s3_endpoint(nexus: NexusInstance, hostname: str):
     # Nexus 3.99 blocks blob stores on loopback and private addresses unless the host is allowed.
     logger.info(f"Allowing {hostname} in Nexus SSRF protection...")
     response = requests.put(
-        f"{NEXUS_URL}/service/rest/v1/security/ssrf-protection",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/service/rest/v1/security/ssrf-protection",
+        auth=nexus_auth(nexus.admin_password),
         headers={"Content-Type": "application/json"},
         data=json.dumps({"enabled": True, "allowedIPs": [], "allowedDomains": [hostname]}),
     )
@@ -178,7 +224,7 @@ def _blob_store_body(
 
 @allure.step("Configure Nexus S3 blob store")
 def configure_blob_store(
-    admin_password: str,
+    nexus: NexusInstance,
     blob_store_name: str,
     s3_bucket_name: str,
     s3_endpoint: str,
@@ -188,8 +234,8 @@ def configure_blob_store(
 ) -> requests.Response:
     logger.info(f"Configuring S3 blob store {blob_store_name}...")
     response = requests.post(
-        f"{NEXUS_URL}/service/rest/v1/blobstores/s3",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/service/rest/v1/blobstores/s3",
+        auth=nexus_auth(nexus.admin_password),
         headers={"Content-Type": "application/json"},
         data=json.dumps(_blob_store_body(blob_store_name, s3_bucket_name, s3_endpoint, access_key, secret_key)),
     )
@@ -203,8 +249,8 @@ def configure_blob_store(
 
 
 @allure.step("List Nexus blob stores")
-def list_blob_stores(admin_password: str) -> list:
-    response = requests.get(f"{NEXUS_URL}/service/rest/v1/blobstores", auth=nexus_auth(admin_password))
+def list_blob_stores(nexus: NexusInstance) -> list:
+    response = requests.get(f"{nexus.url}/service/rest/v1/blobstores", auth=nexus_auth(nexus.admin_password))
     if response.status_code != 200:
         raise AssertionError(
             f"Failed to list blob stores. Status code: {response.status_code}, Response: {response.text}"
@@ -213,11 +259,11 @@ def list_blob_stores(admin_password: str) -> list:
 
 
 @allure.step("Create Nexus raw repository")
-def create_raw_repository(admin_password: str, repository: str, blob_store_name: str):
+def create_raw_repository(nexus: NexusInstance, repository: str, blob_store_name: str):
     logger.info(f"Creating raw repository {repository} on blob store {blob_store_name}...")
     response = requests.post(
-        f"{NEXUS_URL}/service/rest/v1/repositories/raw/hosted",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/service/rest/v1/repositories/raw/hosted",
+        auth=nexus_auth(nexus.admin_password),
         headers={"Content-Type": "application/json"},
         data=json.dumps(
             {
@@ -238,11 +284,11 @@ def create_raw_repository(admin_password: str, repository: str, blob_store_name:
 
 
 @allure.step("Create Nexus maven repository")
-def create_maven_repository(admin_password: str, repository: str, blob_store_name: str):
+def create_maven_repository(nexus: NexusInstance, repository: str, blob_store_name: str):
     logger.info(f"Creating maven repository {repository} on blob store {blob_store_name}...")
     response = requests.post(
-        f"{NEXUS_URL}/service/rest/v1/repositories/maven/hosted",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/service/rest/v1/repositories/maven/hosted",
+        auth=nexus_auth(nexus.admin_password),
         headers={"Content-Type": "application/json"},
         data=json.dumps(
             {
@@ -269,11 +315,11 @@ def create_maven_repository(admin_password: str, repository: str, blob_store_nam
 
 @allure.step("Upload Nexus asset")
 def put_raw_asset(
-    admin_password: str, repository: str, path: str, content: bytes, content_type: str = "application/octet-stream"
+    nexus: NexusInstance, repository: str, path: str, content: bytes, content_type: str = "application/octet-stream"
 ):
     response = requests.put(
-        f"{NEXUS_URL}/repository/{repository}/{path}",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/repository/{repository}/{path}",
+        auth=nexus_auth(nexus.admin_password),
         headers={"Content-Type": content_type},
         data=content,
     )
@@ -283,7 +329,7 @@ def put_raw_asset(
 
 @allure.step("Download Nexus asset")
 def get_raw_asset(
-    admin_password: str,
+    nexus: NexusInstance,
     repository: str,
     path: str,
     range_header: str | None = None,
@@ -292,8 +338,8 @@ def get_raw_asset(
     if range_header:
         headers["Range"] = range_header
     response = requests.get(
-        f"{NEXUS_URL}/repository/{repository}/{path}",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/repository/{repository}/{path}",
+        auth=nexus_auth(nexus.admin_password),
         headers=headers,
     )
     expected = 206 if range_header else 200
@@ -305,19 +351,19 @@ def get_raw_asset(
 
 
 @allure.step("Delete Nexus asset")
-def delete_raw_asset(admin_password: str, repository: str, path: str):
+def delete_raw_asset(nexus: NexusInstance, repository: str, path: str):
     response = requests.delete(
-        f"{NEXUS_URL}/repository/{repository}/{path}",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/repository/{repository}/{path}",
+        auth=nexus_auth(nexus.admin_password),
     )
     if response.status_code not in (200, 204):
         raise AssertionError(f"Failed to delete {path}. Status code: {response.status_code}, Response: {response.text}")
 
 
-def raw_asset_status(admin_password: str, repository: str, path: str) -> int:
+def raw_asset_status(nexus: NexusInstance, repository: str, path: str) -> int:
     response = requests.get(
-        f"{NEXUS_URL}/repository/{repository}/{path}",
-        auth=nexus_auth(admin_password),
+        f"{nexus.url}/repository/{repository}/{path}",
+        auth=nexus_auth(nexus.admin_password),
     )
     return response.status_code
 
@@ -343,7 +389,7 @@ def maven_jar() -> bytes:
 
 @allure.step("Upload Maven component")
 def upload_maven_component(
-    admin_password: str,
+    nexus: NexusInstance,
     repository: str,
     version: str,
     pom: bytes,
@@ -352,9 +398,9 @@ def upload_maven_component(
     artifact: str = MAVEN_ARTIFACT,
 ):
     response = requests.post(
-        f"{NEXUS_URL}/service/rest/v1/components",
+        f"{nexus.url}/service/rest/v1/components",
         params={"repository": repository},
-        auth=nexus_auth(admin_password),
+        auth=nexus_auth(nexus.admin_password),
         files={
             "maven2.groupId": (None, group),
             "maven2.artifactId": (None, artifact),
@@ -374,7 +420,7 @@ def upload_maven_component(
 
 @allure.step("Wait for Maven metadata")
 def wait_for_maven_metadata(
-    admin_password: str,
+    nexus: NexusInstance,
     repository: str,
     versions: tuple[str, ...],
     group: str = MAVEN_GROUP,
@@ -384,8 +430,8 @@ def wait_for_maven_metadata(
     metadata = b""
     for attempt in range(10):
         response = requests.get(
-            f"{NEXUS_URL}/repository/{repository}/{metadata_path}",
-            auth=nexus_auth(admin_password),
+            f"{nexus.url}/repository/{repository}/{metadata_path}",
+            auth=nexus_auth(nexus.admin_password),
         )
         if response.status_code == 200:
             metadata = response.content
@@ -396,19 +442,27 @@ def wait_for_maven_metadata(
     raise AssertionError(f"maven-metadata.xml does not list versions {versions}: {metadata!r}")
 
 
-def get_nexus_admin_password(neofs_env: NeoFSEnv) -> str:
-    nexus_password = ""
+def get_nexus_admin_password(neofs_env: NeoFSEnv, nexus: NexusInstance) -> str:
     retries = 20
-    while retries > 0:
-        nexus_password_raw = neofs_env.shell.exec(
-            f"docker exec {NEXUS_DOCKER_CONTAINER_NAME} cat /nexus-data/admin.password",
+    last_output = ""
+    for attempt in range(retries):
+        result = neofs_env.shell.exec(
+            f"docker exec {nexus.container_name} cat /nexus-data/admin.password",
             options=CommandOptions(check=False),
-        ).stdout.strip()
-        if "No such file or directory" not in nexus_password_raw and nexus_password_raw != "":
-            nexus_password = nexus_password_raw
-            break
-        retries -= 1
-        time.sleep(10)
-    logger.info(f"{nexus_password=}")
-    assert nexus_password, "Can not retrieve nexus admin password"
-    return nexus_password
+        )
+        nexus_password = result.stdout.strip()
+        if result.return_code == 0 and nexus_password:
+            logger.info(f"{nexus_password=}")
+            return nexus_password
+        last_output = nexus_password
+        inspect = neofs_env.shell.exec(
+            f"docker inspect -f '{{{{.State.Running}}}}' {nexus.container_name}",
+            options=CommandOptions(check=False),
+        )
+        if inspect.return_code != 0 or inspect.stdout.strip() != "true":
+            raise AssertionError(
+                f"Nexus container {nexus.container_name} is not running: {last_output or inspect.stdout.strip()}"
+            )
+        if attempt + 1 < retries:
+            time.sleep(10)
+    raise AssertionError(f"Can not retrieve nexus admin password from {nexus.container_name}: {last_output}")
