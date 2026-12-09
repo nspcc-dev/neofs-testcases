@@ -551,6 +551,7 @@ class AwsCliClient:
         MaxItems: Optional[int] = None,
         PageSize: Optional[int] = None,
         StartingToken: Optional[str] = None,
+        PartNumberMarker: Optional[int] = None,
     ) -> dict:
         common_flags = self.common_flags
         if MaxKeys or MaxItems or PageSize or StartingToken:
@@ -569,6 +570,8 @@ class AwsCliClient:
             cmd += f" --page-size {PageSize}"
         if StartingToken:
             cmd += f" --starting-token {StartingToken}"
+        if PartNumberMarker is not None:
+            cmd += f" --part-number-marker {PartNumberMarker}"
 
         output = _cmd_run(cmd)
         return self._to_json(output)

@@ -1,9 +1,11 @@
 import os
 import random
 from collections import defaultdict
+from contextlib import suppress
 
 import allure
 import pytest
+from helpers.aws_cli_client import AwsCliClient
 from helpers.file_helper import concat_files, generate_file, get_file_hash, split_file
 from helpers.s3_helper import (
     check_objects_in_bucket,
@@ -18,6 +20,7 @@ from s3.s3_base import TestNeofsS3Base
 PART_SIZE = 5 * 1024 * 1024
 INVALID_PART_ORDER_ERROR = r".*The list of parts was not in ascending order.*"
 INVALID_PART_ERROR = r".*One or more of the specified parts could not be found.*"
+INVALID_PART_NUMBER_MARKER = r".*Argument partNumberMarker must be an integer.*"
 
 
 def pytest_generate_tests(metafunc):
@@ -489,3 +492,81 @@ class TestS3Multipart(TestNeofsS3Base):
             )
 
             os.remove(reconstructed_file)
+
+    @allure.title("Test S3: an empty multipart part is stored")
+    @pytest.mark.timeout(120)
+    def test_s3_multipart_empty_part(self, bucket):
+        cases = (
+            ("single empty part", [0]),
+            ("empty last part", [PART_SIZE, 0]),
+        )
+        for label, sizes in cases:
+            object_key = label.replace(" ", "-")
+            upload_id = s3_object.create_multipart_upload_s3(self.s3_client, bucket, object_key)
+            completed = False
+            try:
+                with allure.step(f"Upload and complete {label}"):
+                    parts = []
+                    payload = b""
+                    for part_number, size in enumerate(sizes, start=1):
+                        part_file = generate_file(size)
+                        etag = s3_object.upload_part_s3(
+                            self.s3_client, bucket, object_key, upload_id, part_number, part_file
+                        )
+                        parts.append((part_number, etag))
+                        with open(part_file, "rb") as stored:
+                            payload += stored.read()
+                    s3_object.complete_multipart_upload_s3(self.s3_client, bucket, object_key, upload_id, parts)
+                    completed = True
+
+                with allure.step(f"GetObject returns the payload of {label}"):
+                    downloaded = s3_object.get_object_s3(self.s3_client, bucket, object_key)
+                    with open(downloaded, "rb") as stored:
+                        assert stored.read() == payload
+            finally:
+                if not completed:
+                    with suppress(Exception):
+                        s3_object.abort_multipart_uploads_s3(self.s3_client, bucket, object_key, upload_id)
+
+    @allure.title("Test S3: ListParts honors part-number-marker")
+    def test_s3_list_parts_part_number_marker(self, bucket):
+        object_key = "list-parts-marker"
+        upload_id = s3_object.create_multipart_upload_s3(self.s3_client, bucket, object_key)
+        try:
+            with allure.step("Upload three parts"):
+                for part_number in range(1, 4):
+                    s3_object.upload_part_s3(
+                        self.s3_client, bucket, object_key, upload_id, part_number, generate_file(10)
+                    )
+
+            with allure.step("A zero marker lists every part"):
+                if not isinstance(self.s3_client, AwsCliClient):
+                    seen = {}
+
+                    def _capture(request, **kwargs):
+                        seen["url"] = request.url
+
+                    self.s3_client.meta.events.register("before-send.s3.ListParts", _capture)
+                    try:
+                        parts = s3_object.list_parts_s3(
+                            self.s3_client, bucket, object_key, upload_id, part_number_marker=0
+                        )
+                    finally:
+                        self.s3_client.meta.events.unregister("before-send.s3.ListParts", _capture)
+                    assert "part-number-marker=0" in seen["url"], seen
+                else:
+                    parts = s3_object.list_parts_s3(self.s3_client, bucket, object_key, upload_id, part_number_marker=0)
+                assert [part["PartNumber"] for part in parts] == [1, 2, 3], parts
+
+            for marker, expected in ((1, [2, 3]), (3, []), (4, [])):
+                with allure.step(f"Marker {marker} lists parts after that number"):
+                    parts = s3_object.list_parts_s3(
+                        self.s3_client, bucket, object_key, upload_id, part_number_marker=marker
+                    )
+                    assert [part["PartNumber"] for part in parts] == expected, parts
+
+            with allure.step("A negative marker is rejected"):
+                with pytest.raises(Exception, match=INVALID_PART_NUMBER_MARKER):
+                    s3_object.list_parts_s3(self.s3_client, bucket, object_key, upload_id, part_number_marker=-1)
+        finally:
+            s3_object.abort_multipart_uploads_s3(self.s3_client, bucket, object_key, upload_id)

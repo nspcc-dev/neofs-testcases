@@ -458,13 +458,24 @@ def upload_part_copy_s3(
 
 
 @allure.step("List parts S3")
-def list_parts_s3(s3_client, bucket_name: str, object_key: str, upload_id: str) -> list[dict]:
+def list_parts_s3(
+    s3_client,
+    bucket_name: str,
+    object_key: str,
+    upload_id: str,
+    part_number_marker: Optional[int] = None,
+) -> list[dict]:
     try:
-        response = s3_client.list_parts(UploadId=upload_id, Bucket=bucket_name, Key=object_key)
+        params = {"UploadId": upload_id, "Bucket": bucket_name, "Key": object_key}
+        if part_number_marker is not None:
+            params["PartNumberMarker"] = part_number_marker
+        response = s3_client.list_parts(**params)
         log_command_execution("S3 List part", response)
-        assert response.get("Parts"), f"Expected Parts in response:\n{response}"
+        parts = response.get("Parts") or []
+        if part_number_marker is None:
+            assert parts, f"Expected Parts in response:\n{response}"
 
-        return response.get("Parts")
+        return parts
     except ClientError as err:
         raise Exception(
             f"Error Message: {err.response['Error']['Message']}\n"
