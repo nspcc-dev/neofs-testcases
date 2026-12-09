@@ -31,6 +31,7 @@ def pytest_generate_tests(metafunc):
         metafunc.parametrize("s3_client", ["boto3"], indirect=True)
 
 
+@pytest.mark.xdist_group("nexus")
 @pytest.mark.skipif(
     docker_unavailable_on_darwin(),
     reason="docker is not available on this macOS",
