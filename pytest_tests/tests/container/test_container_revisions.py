@@ -40,12 +40,11 @@ from helpers.grpc_responses import (
 )
 from helpers.neofs_verbs import delete_object, get_object, put_object, search_object
 from helpers.object_access import can_get_object
-from helpers.utility import parse_version
 from helpers.wellknown_acl import PUBLIC_ACL
 from neo3.wallet import account as neo3_account
 from neofs_env.neofs_env_test_base import TestNeofsBase
 from neofs_testlib.cli import NeofsCli
-from neofs_testlib.env.env import NeoFSEnv, NodeWallet
+from neofs_testlib.env.env import NodeWallet
 
 REVISION_PROPAGATION_TIMEOUT = 40
 ACCESS_PROPAGATION_TIMEOUT = 30
@@ -66,12 +65,6 @@ def _revision_mismatch(requested: int, server: int) -> str:
 
 
 class TestContainerRevisions(TestNeofsBase):
-    @pytest.fixture(scope="class", autouse=True)
-    def skip_if_container_revisions_unsupported(self, neofs_env: NeoFSEnv) -> None:
-        node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
-        if parse_version(node_version) <= parse_version("0.56.0"):
-            pytest.skip(f"container revisions are not supported by neofs-node {node_version} (<= 0.56.0)")
-
     def _endpoints(self) -> list[str]:
         return [node.rpc_endpoint for node in self.neofs_env.storage_nodes]
 
@@ -196,8 +189,6 @@ class TestContainerRevisions(TestNeofsBase):
         endpoint = self.neofs_env.sn_rpc
         other_endpoint = self._endpoints()[-1]
         file_size = self.neofs_env.get_object_size("simple_object_size")
-        node_version = self.neofs_env.get_binary_version(self.neofs_env.neofs_node_path)
-        eacl_revision_increment = int(parse_version(node_version) > parse_version("0.57.0"))
         revision = 1
         cors_v1 = _cors_payload(["GET"], "*")
         cors_v2 = _cors_payload(["GET", "PUT"], "https://example.com")
@@ -227,9 +218,9 @@ class TestContainerRevisions(TestNeofsBase):
         with allure.step("Another user can read the public container"):
             self._wait_until_read(other, cid, oid_a, source_a, allowed=True)
 
-        with allure.step(f"Deny GET for others at revision 1; revision is now {revision + eacl_revision_increment}"):
+        with allure.step(f"Deny GET for others at revision 1; revision is now {revision + 1}"):
             self._set_eacl(owner, cid, deny_others_get, revision=1, endpoint=endpoint)
-            revision += eacl_revision_increment
+            revision += 1
             self._wait_for_revision(owner, cid, revision)
             self._assert_revision_holds(owner, cid, revision)
             self._wait_until_read(other, cid, oid_a, source_a, allowed=False)
@@ -294,7 +285,7 @@ class TestContainerRevisions(TestNeofsBase):
 
         with allure.step(f"eACL replacement at revision {revision} restores access"):
             self._set_eacl(owner, cid, allow_others_get, revision=revision, endpoint=endpoint)
-            revision += eacl_revision_increment
+            revision += 1
             self._wait_for_revision(owner, cid, revision)
             self._assert_revision_holds(owner, cid, revision)
             self._wait_until_read(other, cid, oid_a, source_a, allowed=True)

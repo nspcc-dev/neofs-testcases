@@ -38,7 +38,6 @@ from helpers.neofs_verbs import (
     get_object_with_range,
     put_object_to_random_node,
 )
-from helpers.utility import parse_version
 from neofs_env.neofs_env_test_base import TestNeofsBase
 from neofs_testlib.cli import NeofsCli
 from neofs_testlib.env.env import NeoFSEnv, NodeWallet
@@ -47,13 +46,6 @@ from pytest import FixtureRequest
 logger = logging.getLogger("NeoLogger")
 
 SMALL_RANGE_LEN = 10
-
-
-@pytest.fixture
-def skip_if_extended_range_unsupported(neofs_env: NeoFSEnv) -> None:
-    node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
-    if parse_version(node_version) <= parse_version("0.54.0"):
-        pytest.skip(f"Extended GET ranges are not supported by neofs-node {node_version} (<= {'0.54.0'})")
 
 
 @pytest.fixture(
@@ -302,9 +294,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Ranged GET rejects --binary together with --range")
     @pytest.mark.simple
-    def test_ranged_get_binary_rejected(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, default_container: str
-    ):
+    def test_ranged_get_binary_rejected(self, default_wallet: NodeWallet, default_container: str):
         file_size = self.neofs_env.get_object_size("simple_object_size")
         file_path = generate_file(file_size)
         oid = _put_object(self.neofs_env, default_wallet, default_container, file_path)
@@ -342,9 +332,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET (bounds form) returns inclusive byte ranges")
     @pytest.mark.simple
-    def test_ranged_get_extended_bounds(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, container: str
-    ):
+    def test_ranged_get_extended_bounds(self, default_wallet: NodeWallet, container: str):
         """End-to-end ``--extended-range first:last`` over regular and EC objects.
 
         Bounds are inclusive on both ends and ``last`` is clamped to the payload
@@ -387,9 +375,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET (open-ended form) reads from an offset to the payload end")
     @pytest.mark.simple
-    def test_ranged_get_extended_from(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, container: str
-    ):
+    def test_ranged_get_extended_from(self, default_wallet: NodeWallet, container: str):
         file_size = self.neofs_env.get_object_size("simple_object_size")
         file_path = generate_file(file_size)
         oid = _put_object(self.neofs_env, default_wallet, container, file_path)
@@ -417,9 +403,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET (suffix form) reads the last N bytes")
     @pytest.mark.simple
-    def test_ranged_get_extended_suffix(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, container: str
-    ):
+    def test_ranged_get_extended_suffix(self, default_wallet: NodeWallet, container: str):
         file_size = self.neofs_env.get_object_size("simple_object_size")
         file_path = generate_file(file_size)
         oid = _put_object(self.neofs_env, default_wallet, container, file_path)
@@ -448,9 +432,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET matches equivalent legacy --range results")
     @pytest.mark.simple
-    def test_ranged_get_extended_matches_legacy_range(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, container: str
-    ):
+    def test_ranged_get_extended_matches_legacy_range(self, default_wallet: NodeWallet, container: str):
         """Each extended form must return the same bytes as its ``--range`` twin.
 
         This cross-checks the new code path against the already-trusted legacy
@@ -492,9 +474,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET works for a complex (split) object")
     @pytest.mark.complex
-    def test_ranged_get_extended_complex_object(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, default_container: str
-    ):
+    def test_ranged_get_extended_complex_object(self, default_wallet: NodeWallet, default_container: str):
         """All three extended forms must be assembled correctly across split children."""
         file_size = self.neofs_env.get_object_size("complex_object_size")
         file_path = generate_file(file_size)
@@ -531,9 +511,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET honors --payload-only")
     @pytest.mark.simple
-    def test_ranged_get_extended_payload_only(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, default_container: str
-    ):
+    def test_ranged_get_extended_payload_only(self, default_wallet: NodeWallet, default_container: str):
         file_size = self.neofs_env.get_object_size("simple_object_size")
         file_path = generate_file(file_size)
         oid = _put_object(self.neofs_env, default_wallet, default_container, file_path)
@@ -559,9 +537,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET negative cases")
     @pytest.mark.simple
-    def test_ranged_get_extended_negatives(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, default_container: str
-    ):
+    def test_ranged_get_extended_negatives(self, default_wallet: NodeWallet, default_container: str):
         file_size = self.neofs_env.get_object_size("simple_object_size")
         file_path = generate_file(file_size)
         oid = _put_object(self.neofs_env, default_wallet, default_container, file_path)
@@ -599,9 +575,7 @@ class TestObjectRangedGet(TestNeofsBase):
 
     @allure.title("Extended ranged GET is mutually exclusive with --range and --binary")
     @pytest.mark.simple
-    def test_ranged_get_extended_conflicts(
-        self, skip_if_extended_range_unsupported, default_wallet: NodeWallet, default_container: str
-    ):
+    def test_ranged_get_extended_conflicts(self, default_wallet: NodeWallet, default_container: str):
         file_size = self.neofs_env.get_object_size("simple_object_size")
         file_path = generate_file(file_size)
         oid = _put_object(self.neofs_env, default_wallet, default_container, file_path)

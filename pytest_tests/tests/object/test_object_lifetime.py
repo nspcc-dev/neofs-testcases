@@ -1,5 +1,4 @@
 import logging
-from functools import wraps
 
 import allure
 import pytest
@@ -15,23 +14,12 @@ from helpers.neofs_verbs import (
     put_object,
     put_object_to_random_node,
 )
-from helpers.utility import parse_version, wait_for_gc_pass_on_storage_nodes
+from helpers.utility import wait_for_gc_pass_on_storage_nodes
 from neofs_env.neofs_env_test_base import TestNeofsBase
 from neofs_testlib.env.env import NodeWallet
 from pytest import FixtureRequest
 
 logger = logging.getLogger("NeoLogger")
-
-
-def skip_without_expiration_time(test):
-    @wraps(test)
-    def wrapper(self, *args, **kwargs):
-        node_version = self.neofs_env.get_binary_version(self.neofs_env.neofs_node_path)
-        if parse_version(node_version) <= parse_version("0.57.0"):
-            pytest.skip(f"time-based object expiration requires neofs-node newer than v0.57.0, got {node_version}")
-        return test(self, *args, **kwargs)
-
-    return wrapper
 
 
 class TestObjectApiLifetime(TestNeofsBase):
@@ -147,7 +135,6 @@ class TestObjectApiLifetime(TestNeofsBase):
             ),
         ],
     )
-    @skip_without_expiration_time
     def test_object_api_lifetime_by_time(
         self,
         default_wallet: NodeWallet,
@@ -210,7 +197,6 @@ class TestObjectApiLifetime(TestNeofsBase):
             pytest.param(EC_3_1_PLACEMENT_RULE, id="ec", marks=pytest.mark.complex),
         ],
     )
-    @skip_without_expiration_time
     def test_time_expiration_is_independent_of_epoch(self, default_wallet: NodeWallet, container_policy: str):
         wallet = default_wallet
         endpoint = self.neofs_env.storage_nodes[1].rpc_endpoint
@@ -241,7 +227,6 @@ class TestObjectApiLifetime(TestNeofsBase):
 
     @allure.title("Small EC object with expiration time is readable")
     @pytest.mark.complex
-    @skip_without_expiration_time
     def test_small_ec_object_with_expiration_time_is_readable(self, default_wallet: NodeWallet):
         wallet = default_wallet
         endpoint = self.neofs_env.storage_nodes[1].rpc_endpoint
@@ -264,7 +249,6 @@ class TestObjectApiLifetime(TestNeofsBase):
 
     @allure.title("Small replicated object stays readable across epochs")
     @pytest.mark.simple
-    @skip_without_expiration_time
     def test_small_replicated_object_stays_readable_across_epochs(self, default_wallet: NodeWallet):
         wallet = default_wallet
         endpoint = self.neofs_env.storage_nodes[1].rpc_endpoint
@@ -304,7 +288,6 @@ class TestObjectApiLifetime(TestNeofsBase):
             pytest.param(EC_3_1_PLACEMENT_RULE, id="ec", marks=pytest.mark.complex),
         ],
     )
-    @skip_without_expiration_time
     def test_put_of_already_expired_by_time_object(self, default_wallet: NodeWallet, container_policy: str):
         wallet = default_wallet
         endpoint = self.neofs_env.sn_rpc
@@ -325,7 +308,6 @@ class TestObjectApiLifetime(TestNeofsBase):
 
     @allure.title("Put rejects invalid expiration time")
     @pytest.mark.simple
-    @skip_without_expiration_time
     def test_put_rejects_invalid_expiration_time(self, default_wallet: NodeWallet):
         wallet = default_wallet
         endpoint = self.neofs_env.sn_rpc
@@ -379,7 +361,6 @@ class TestObjectApiLifetime(TestNeofsBase):
             pytest.param(EC_3_1_PLACEMENT_RULE, id="ec", marks=pytest.mark.complex),
         ],
     )
-    @skip_without_expiration_time
     def test_expiration_time_attribute_does_not_expire_object(self, default_wallet: NodeWallet, container_policy: str):
         wallet = default_wallet
         endpoint = self.neofs_env.sn_rpc

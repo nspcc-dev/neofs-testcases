@@ -6,24 +6,20 @@ import uuid
 
 import allure
 import base58
-import grpc
 from ecdsa import NIST256p, SigningKey
 from helpers.grpc_utils import (
     REQUEST_LIFETIME_SEC,
-    STATUS_CONTAINER_AWAIT_TIMEOUT,
     STATUS_CONTAINER_NOT_FOUND,
-    STATUS_INTERNAL,
     STATUS_OK,
     STATUS_SIGNATURE_VERIFICATION_FAIL,
     build_request_sign_data,
     call_unary_rpc,
-    create_ecdsa_signature,
     create_request_verification_header,
     get_container_via_grpc,
     get_network_info_via_grpc,
     wait_for_container_via_grpc,
 )
-from helpers.utility import get_signature_slice, parse_version, sign_ecdsa
+from helpers.utility import get_signature_slice, sign_ecdsa
 from neo3.wallet.wallet import Wallet
 from neofs_env.neofs_env_test_base import TestNeofsBase
 from neofs_testlib.cli import NeoGo
@@ -118,13 +114,10 @@ def build_put_container_request(
     datadir: str,
     owner_address: str,
     verification_script: bytes,
-    use_request_signature: bool,
     network_magic: int,
-    ecdsa_pub: bytes,
-    ecdsa_priv: bytes,
     corrupt_signature: bool = False,
 ) -> tuple[container_service_pb2.PutRequest, bytes]:
-    version = (2, 29) if use_request_signature else (2, 28)
+    version = (2, 29)
     container = build_container(owner_address, version)
     container_bytes = container.SerializeToString(deterministic=True)
     container_id = hashlib.sha256(container_bytes).digest()
@@ -134,27 +127,20 @@ def build_put_container_request(
     request.meta_header.version.major, request.meta_header.version.minor = version
     request.meta_header.valid_until_time = int(time.time()) + REQUEST_LIFETIME_SEC
 
-    if use_request_signature:
-        sign_data = build_request_sign_data(
-            network_magic,
-            CONTAINER_PUT_METHOD,
-            request.SerializeToString(deterministic=True),
-        )
-        if corrupt_signature:
-            sign_data = bytes(~b & 0xFF for b in sign_data)
-        invocation_script = calculate_invocation_script(datadir, sign_data, network_magic)
-        n3_signature = refs_types_pb2.Signature(
-            key=verification_script,
-            sign=invocation_script,
-            scheme=refs_types_pb2.SignatureScheme.N3,
-        )
-        request.verify_header.CopyFrom(create_request_verification_header(n3_signature))
-    else:
-        sign_data = bytes(~b & 0xFF for b in container_bytes) if corrupt_signature else container_bytes
-        request.body.signature.key = verification_script
-        request.body.signature.sign = calculate_invocation_script(datadir, sign_data, network_magic)
-        ecdsa_sig = create_ecdsa_signature(request.SerializeToString(deterministic=True), ecdsa_pub, ecdsa_priv)
-        request.verify_header.CopyFrom(create_request_verification_header(ecdsa_sig))
+    sign_data = build_request_sign_data(
+        network_magic,
+        CONTAINER_PUT_METHOD,
+        request.SerializeToString(deterministic=True),
+    )
+    if corrupt_signature:
+        sign_data = bytes(~b & 0xFF for b in sign_data)
+    invocation_script = calculate_invocation_script(datadir, sign_data, network_magic)
+    n3_signature = refs_types_pb2.Signature(
+        key=verification_script,
+        sign=invocation_script,
+        scheme=refs_types_pb2.SignatureScheme.N3,
+    )
+    request.verify_header.CopyFrom(create_request_verification_header(n3_signature))
 
     return request, container_id
 
@@ -163,41 +149,21 @@ def assert_put_container_rejected(
     endpoint: str,
     request: container_service_pb2.PutRequest,
     container_id: bytes,
-    use_request_signature: bool,
     ecdsa_pub: bytes,
     ecdsa_priv: bytes,
 ) -> None:
-    if use_request_signature:
-        response = call_unary_rpc(
-            endpoint,
-            CONTAINER_PUT_METHOD,
-            request,
-            container_service_pb2.PutRequest,
-            container_service_pb2.PutResponse,
-        )
-        status = response.meta_header.status
-        assert status.code == STATUS_SIGNATURE_VERIFICATION_FAIL, (
-            f"Expected SIGNATURE_VERIFICATION_FAIL ({STATUS_SIGNATURE_VERIFICATION_FAIL}), "
-            f"got code={status.code} message={status.message!r}"
-        )
-    else:
-        try:
-            response = call_unary_rpc(
-                endpoint,
-                CONTAINER_PUT_METHOD,
-                request,
-                container_service_pb2.PutRequest,
-                container_service_pb2.PutResponse,
-            )
-        except grpc.RpcError as exc:
-            assert exc.code() == grpc.StatusCode.DEADLINE_EXCEEDED, f"Unexpected gRPC error: {exc}"
-        else:
-            status = response.meta_header.status
-            fallback_accepted = status.code == STATUS_INTERNAL and "fallback transaction accepted" in status.message
-            assert status.code == STATUS_CONTAINER_AWAIT_TIMEOUT or fallback_accepted, (
-                f"Expected CONTAINER_AWAIT_TIMEOUT ({STATUS_CONTAINER_AWAIT_TIMEOUT}) or fallback transaction "
-                f"accepted ({STATUS_INTERNAL}), got code={status.code} message={status.message!r}"
-            )
+    response = call_unary_rpc(
+        endpoint,
+        CONTAINER_PUT_METHOD,
+        request,
+        container_service_pb2.PutRequest,
+        container_service_pb2.PutResponse,
+    )
+    status = response.meta_header.status
+    assert status.code == STATUS_SIGNATURE_VERIFICATION_FAIL, (
+        f"Expected SIGNATURE_VERIFICATION_FAIL ({STATUS_SIGNATURE_VERIFICATION_FAIL}), "
+        f"got code={status.code} message={status.message!r}"
+    )
 
     get_response = get_container_via_grpc(endpoint, container_id, ecdsa_pub, ecdsa_priv)
     get_status = get_response.meta_header.status
@@ -213,8 +179,6 @@ class TestN3(TestNeofsBase):
         neogo = NeoGo(neofs_env.shell, neo_go_exec_path=neofs_env.neo_go_path)
         neofsadm = neofs_env.neofs_adm()
         endpoint = neofs_env.storage_nodes[0].endpoint
-        node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
-        use_request_signature = parse_version(node_version) > parse_version("0.58.2")
         ecdsa_pub, ecdsa_priv = generate_ephemeral_ecdsa_keys()
         network_magic = get_network_info_via_grpc(endpoint, ecdsa_pub, ecdsa_priv).magic_number
 
@@ -247,10 +211,7 @@ class TestN3(TestNeofsBase):
                 datadir,
                 owner_address,
                 verification_script,
-                use_request_signature,
                 network_magic,
-                ecdsa_pub,
-                ecdsa_priv,
             )
             response = call_unary_rpc(
                 endpoint,
@@ -270,12 +231,9 @@ class TestN3(TestNeofsBase):
                 datadir,
                 owner_address,
                 verification_script_wrong_user,
-                use_request_signature,
                 network_magic,
-                ecdsa_pub,
-                ecdsa_priv,
             )
-            assert_put_container_rejected(endpoint, request, container_id, use_request_signature, ecdsa_pub, ecdsa_priv)
+            assert_put_container_rejected(endpoint, request, container_id, ecdsa_pub, ecdsa_priv)
 
         with allure.step("Create container with wrong contract method"):
             verification_script_wrong_method = calculate_verification_script("Bob", "validateSignature")
@@ -283,22 +241,16 @@ class TestN3(TestNeofsBase):
                 datadir,
                 owner_address,
                 verification_script_wrong_method,
-                use_request_signature,
                 network_magic,
-                ecdsa_pub,
-                ecdsa_priv,
             )
-            assert_put_container_rejected(endpoint, request, container_id, use_request_signature, ecdsa_pub, ecdsa_priv)
+            assert_put_container_rejected(endpoint, request, container_id, ecdsa_pub, ecdsa_priv)
 
         with allure.step("Create container with wrong signature"):
             request, container_id = build_put_container_request(
                 datadir,
                 owner_address,
                 verification_script,
-                use_request_signature,
                 network_magic,
-                ecdsa_pub,
-                ecdsa_priv,
                 corrupt_signature=True,
             )
-            assert_put_container_rejected(endpoint, request, container_id, use_request_signature, ecdsa_pub, ecdsa_priv)
+            assert_put_container_rejected(endpoint, request, container_id, ecdsa_pub, ecdsa_priv)

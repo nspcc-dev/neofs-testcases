@@ -42,7 +42,6 @@ from helpers.object_access import (
     can_put_object,
     can_search_object,
 )
-from helpers.utility import parse_version
 from helpers.wellknown_acl import PUBLIC_ACL, PUBLIC_ACL_F
 from neofs_env.neofs_env_test_base import TestNeofsBase
 from neofs_testlib.env.env import NeoFSEnv
@@ -587,12 +586,6 @@ class TestEACLContainer(TestNeofsBase):
 
 
 class TestEACLRecordComments(TestNeofsBase):
-    @pytest.fixture(scope="class", autouse=True)
-    def skip_if_eacl_comments_unsupported(self, neofs_env: NeoFSEnv) -> None:
-        node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
-        if parse_version(node_version) <= parse_version("0.54.0"):
-            pytest.skip(f"eACL record comments are not supported by neofs-node {node_version} (<= {'0.54.0'})")
-
     @allure.title("eACL record comments are stored as is and do not affect access rights")
     def test_eacl_record_comments_can_be_set_and_read(self, wallets, eacl_container_with_objects):
         user_wallet = wallets.get_wallet()

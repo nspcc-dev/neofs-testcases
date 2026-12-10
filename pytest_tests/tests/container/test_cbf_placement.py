@@ -14,7 +14,7 @@ from helpers.container import (
 from helpers.file_helper import generate_file, get_file_hash
 from helpers.neofs_verbs import get_object, put_object_to_random_node
 from helpers.node_management import netmap_endpoint_port, storage_node_by_port
-from helpers.utility import parse_version, placement_policy_from_container
+from helpers.utility import placement_policy_from_container
 from helpers.wellknown_acl import PUBLIC_ACL
 from neofs_env.neofs_env_test_base import TestNeofsBase
 from neofs_testlib.env.env import NeoFSEnv, NodeWallet
@@ -117,12 +117,6 @@ class TestRigidCBF(TestNeofsBase):
 
 
 class TestFlexibleCBF(TestNeofsBase):
-    @pytest.fixture(scope="class", autouse=True)
-    def skip_if_flexible_cbf_unsupported(self, neofs_env: NeoFSEnv) -> None:
-        node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
-        if parse_version(node_version) <= parse_version("0.58.2"):
-            pytest.skip(f"flexible CBF is not supported by neofs-node {node_version} (<= 0.58.2)")
-
     @pytest.mark.parametrize(
         "placement_rule,expected_count,expected_policy",
         [
