@@ -3,18 +3,27 @@ from datetime import UTC, datetime, timedelta
 
 import allure
 import pytest
-from helpers.file_helper import generate_file
+from helpers.aws_cli_client import AwsCliClient
+from helpers.file_helper import generate_file, generate_file_with_content
 from helpers.s3_helper import (
+    MALFORMED_POLICY,
+    UNSUPPORTED_POLICY,
     ACLType,
     assert_object_lock_mode,
+    assert_object_readable,
+    assert_s3_access_denied,
+    bucket_policy,
+    bucket_policy_arn,
+    bucket_policy_statement,
     check_objects_in_bucket,
     object_key_from_file_path,
     set_bucket_versioning,
     verify_acls,
 )
 from helpers.utility import parse_version
+from helpers.wallet_helpers import create_wallet
 from s3 import s3_bucket, s3_object
-from s3.s3_base import TestNeofsS3Base
+from s3.s3_base import TestNeofsS3Base, configure_boto3_client, configure_cli_client, init_s3_credentials
 
 
 def pytest_generate_tests(metafunc):
@@ -192,6 +201,213 @@ class TestS3Bucket(TestNeofsS3Base):
             s3_bucket.put_bucket_policy(self.s3_client, bucket, custom_policy)
         with allure.step("GetBucketPolicy"):
             s3_bucket.get_bucket_policy(self.s3_client, bucket)
+
+    @pytest.fixture(scope="class")
+    def other_s3_client(self, s3_client):
+        wallet = create_wallet()
+        _, _, access_key_id, secret_access_key = init_s3_credentials(wallet, self.neofs_env, placement_policy="REP 1")
+        endpoint = f"https://{self.neofs_env.s3_gw.endpoint}"
+        if isinstance(self.s3_client, AwsCliClient):
+            client = configure_cli_client(access_key_id, secret_access_key, endpoint)
+        else:
+            client = configure_boto3_client(access_key_id, secret_access_key, endpoint)
+        return client, wallet.address
+
+    @allure.title("Test S3: CanonicalUser policy grants survive an update and bucket/* covers every object")
+    @pytest.mark.simple
+    def test_s3_bucket_policy_canonical_user(self, bucket, other_s3_client):
+        other, user_id = other_s3_client
+        principal = {"CanonicalUser": user_id}
+        payload = "bucket-policy"
+        file_path = generate_file_with_content(len(payload), content=payload)
+        for key in ("first", "second", "report.txt"):
+            s3_object.put_object_s3(self.s3_client, bucket, file_path, key)
+
+        with allure.step("Another user cannot read the object before a policy grants it"):
+            assert_s3_access_denied(lambda: s3_object.get_object_s3(other, bucket, "first"))
+
+        with allure.step("Allow GetObject for that CanonicalUser on one object"):
+            s3_bucket.put_bucket_policy(
+                self.s3_client,
+                bucket,
+                bucket_policy(
+                    bucket_policy_statement("Allow", principal, "s3:GetObject", bucket_policy_arn(bucket, "first"))
+                ),
+            )
+            assert_object_readable(other, bucket, "first", file_path)
+            assert_s3_access_denied(lambda: s3_object.get_object_s3(other, bucket, "second"))
+            assert_s3_access_denied(lambda: s3_object.get_object_s3(other, bucket, "report.txt"))
+
+        with allure.step("A later policy for another object keeps the earlier object grant"):
+            s3_bucket.put_bucket_policy(
+                self.s3_client,
+                bucket,
+                bucket_policy(
+                    bucket_policy_statement("Allow", principal, "s3:GetObject", bucket_policy_arn(bucket, "second"))
+                ),
+            )
+            assert_object_readable(other, bucket, "first", file_path)
+            assert_object_readable(other, bucket, "second", file_path)
+            assert_s3_access_denied(lambda: s3_object.get_object_s3(other, bucket, "report.txt"))
+
+        with allure.step("Allow * on bucket/* grants every object and every operation"):
+            s3_bucket.put_bucket_policy(
+                self.s3_client,
+                bucket,
+                bucket_policy(bucket_policy_statement("Allow", "*", "*", bucket_policy_arn(bucket))),
+            )
+            assert_object_readable(other, bucket, "report.txt", file_path)
+            s3_object.put_object_s3(other, bucket, file_path, "extra")
+            assert "extra" in s3_object.list_objects_s3(other, bucket)
+            s3_object.delete_object_s3(other, bucket, "extra")
+            assert "extra" not in s3_object.list_objects_s3(other, bucket)
+
+    @allure.title("Test S3: bucket policy Deny wins over Allow, including s3:* and overlapping actions")
+    @pytest.mark.simple
+    def test_s3_bucket_policy_deny(self, bucket, other_s3_client):
+        other, user_id = other_s3_client
+        payload = "bucket-policy-deny"
+        file_path = generate_file_with_content(len(payload), content=payload)
+        s3_object.put_object_s3(self.s3_client, bucket, file_path, "shared")
+
+        with allure.step("Allow s3:* lets the user read and write"):
+            s3_bucket.put_bucket_policy(
+                self.s3_client,
+                bucket,
+                bucket_policy(bucket_policy_statement("Allow", "*", "s3:*", bucket_policy_arn(bucket))),
+            )
+            assert_object_readable(other, bucket, "shared", file_path)
+            s3_object.put_object_s3(other, bucket, file_path, "written")
+
+        with allure.step("Overlapping Deny GetObject and ListBucket for the same user denies reading"):
+            s3_bucket.put_bucket_policy(
+                self.s3_client,
+                bucket,
+                bucket_policy(
+                    bucket_policy_statement(
+                        "Deny", {"CanonicalUser": user_id}, "s3:GetObject", bucket_policy_arn(bucket, "shared")
+                    ),
+                    bucket_policy_statement(
+                        "Deny", {"CanonicalUser": user_id}, "s3:ListBucket", bucket_policy_arn(bucket, "shared")
+                    ),
+                ),
+            )
+            assert_s3_access_denied(lambda: s3_object.get_object_s3(other, bucket, "shared"))
+            s3_object.put_object_s3(other, bucket, file_path, "still-writable")
+
+        bucket_arn = bucket_policy_arn(bucket)
+        same_policy = (
+            (
+                "Allow s3:* then Deny PutObject in one policy denies only the write",
+                (
+                    bucket_policy_statement("Allow", "*", "s3:*", bucket_arn),
+                    bucket_policy_statement("Deny", "*", "s3:PutObject", bucket_arn),
+                ),
+            ),
+            (
+                "Deny PutObject then Allow s3:* in one policy still denies the write",
+                (
+                    bucket_policy_statement("Deny", "*", "s3:PutObject", bucket_arn),
+                    bucket_policy_statement("Allow", "*", "s3:*", bucket_arn),
+                ),
+            ),
+        )
+        for label, statements in same_policy:
+            with allure.step(label):
+                s3_bucket.put_bucket_policy(self.s3_client, bucket, bucket_policy(*statements))
+                assert_object_readable(other, bucket, "written", file_path)
+                assert_s3_access_denied(
+                    lambda: s3_object.put_object_s3(other, bucket, file_path, "same-policy-blocked")
+                )
+
+        with allure.step("Deny s3:* denies the remaining operations"):
+            s3_bucket.put_bucket_policy(
+                self.s3_client,
+                bucket,
+                bucket_policy(bucket_policy_statement("Deny", "*", "s3:*", bucket_arn)),
+            )
+            assert_s3_access_denied(lambda: s3_object.get_object_s3(other, bucket, "written"))
+            assert_s3_access_denied(lambda: s3_object.put_object_s3(other, bucket, file_path, "blocked"))
+
+    @allure.title("Test S3: rejected bucket policy statements leave the current grants in place")
+    @pytest.mark.simple
+    def test_s3_bucket_policy_rejected(self, bucket, other_s3_client):
+        other, user_id = other_s3_client
+        principal = {"CanonicalUser": user_id}
+        resource = bucket_policy_arn(bucket, "kept")
+        payload = "bucket-policy-kept"
+        file_path = generate_file_with_content(len(payload), content=payload)
+        s3_object.put_object_s3(self.s3_client, bucket, file_path, "kept")
+        s3_bucket.put_bucket_policy(
+            self.s3_client,
+            bucket,
+            bucket_policy(bucket_policy_statement("Allow", principal, "s3:GetObject", resource)),
+        )
+        assert_object_readable(other, bucket, "kept", file_path)
+
+        rejected = [
+            (
+                "condition",
+                bucket_policy_statement(
+                    "Allow",
+                    "*",
+                    "s3:GetObject",
+                    resource,
+                    Condition={"StringEquals": {"s3:x-amz-acl": "public-read"}},
+                ),
+                UNSUPPORTED_POLICY,
+            ),
+            (
+                "NotPrincipal",
+                {
+                    "Effect": "Deny",
+                    "NotPrincipal": {"AWS": "*"},
+                    "Action": "s3:GetObject",
+                    "Resource": resource,
+                },
+                UNSUPPORTED_POLICY,
+            ),
+            (
+                "NotAction",
+                bucket_policy_statement("Allow", "*", "s3:GetObject", resource, NotAction="s3:DeleteObject"),
+                UNSUPPORTED_POLICY,
+            ),
+            (
+                "NotResource",
+                bucket_policy_statement("Deny", "*", "s3:GetObject", resource, NotResource=resource),
+                UNSUPPORTED_POLICY,
+            ),
+            (
+                "unsupported Deny action",
+                bucket_policy_statement("Deny", "*", "s3:GetBucketLocation", resource),
+                UNSUPPORTED_POLICY,
+            ),
+            ("invalid effect", bucket_policy_statement("Reject", "*", "s3:GetObject", resource), MALFORMED_POLICY),
+            (
+                "missing Action",
+                {"Effect": "Allow", "Principal": "*", "Resource": resource},
+                MALFORMED_POLICY,
+            ),
+            (
+                "missing Resource",
+                {"Effect": "Allow", "Principal": "*", "Action": "s3:GetObject"},
+                MALFORMED_POLICY,
+            ),
+        ]
+        for name, statement, error in rejected:
+            with allure.step(f"Reject a statement with {name} and keep the existing grant"):
+                with pytest.raises(Exception, match=error):
+                    s3_bucket.put_bucket_policy(self.s3_client, bucket, bucket_policy(statement))
+                assert_object_readable(other, bucket, "kept", file_path)
+
+        with allure.step("Allow of an unsupported action is accepted without changing existing grants"):
+            s3_bucket.put_bucket_policy(
+                self.s3_client,
+                bucket,
+                bucket_policy(bucket_policy_statement("Allow", "*", "s3:Put*", bucket_policy_arn(bucket))),
+            )
+            assert_object_readable(other, bucket, "kept", file_path)
+            assert_s3_access_denied(lambda: s3_object.put_object_s3(other, bucket, file_path, "not-granted"))
 
 
 class TestS3BucketLocationConstraint(TestNeofsS3Base):
