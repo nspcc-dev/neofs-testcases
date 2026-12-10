@@ -396,11 +396,7 @@ class TestRestGate(TestNeofsRestBase):
                 message = str(exc_info.value)
                 status_match = re.search(r"status code: (\d+)", message)
                 assert status_match, message
-                rest_gw_version = self.neofs_env.get_binary_version(self.neofs_env.neofs_rest_gw_path)
-                if parse_version(rest_gw_version) <= parse_version("0.21.0"):
-                    expected_status = 500
-                else:
-                    expected_status = 400
+                expected_status = 400
                 assert int(status_match.group(1)) == expected_status, message
                 assert PAYLOAD_LENGTH_MISMATCH.search(message), message
                 return
