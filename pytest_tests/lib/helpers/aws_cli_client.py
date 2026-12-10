@@ -386,10 +386,10 @@ class AwsCliClient:
         output = _cmd_run(cmd)
         return self._to_json(output)
 
-    def put_bucket_policy(self, Bucket: str, Policy: dict) -> dict:
+    def put_bucket_policy(self, Bucket: str, Policy: str) -> dict:
         cmd = (
             f"{aws_binary_path} {self.common_flags} s3api put-bucket-policy --bucket {Bucket} "
-            f"--policy {json.dumps(Policy)} --endpoint {self.s3gate_endpoint}"
+            f"--policy {shlex.quote(Policy)} --endpoint {self.s3gate_endpoint}"
         )
         output = _cmd_run(cmd)
         return self._to_json(output)

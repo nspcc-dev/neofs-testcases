@@ -12,6 +12,7 @@ import allure
 import pytest
 from botocore.exceptions import ClientError
 from dateutil.parser import parse
+from helpers.file_helper import get_file_hash
 from s3 import s3_bucket, s3_object
 
 logger = logging.getLogger("NeoLogger")
@@ -322,3 +323,33 @@ def _request_body_bytes(body) -> bytes:
             data = data.encode()
         return data
     raise AssertionError(f"Expected a request body, got {type(body).__name__}")
+
+
+ACCESS_DENIED = r".*Access Denied.*"
+MALFORMED_POLICY = r".*Policy is malformed\..*"
+UNSUPPORTED_POLICY = r".*not supported by NeoFS S3 Gateway.*"
+
+
+def bucket_policy(*statements: dict) -> dict:
+    return {"Version": "2012-10-17", "Statement": list(statements)}
+
+
+def bucket_policy_statement(effect: str, principal: Any, action: str, resource: str, **extra: Any) -> dict:
+    statement = {"Effect": effect, "Principal": principal, "Action": action, "Resource": resource}
+    statement.update(extra)
+    return statement
+
+
+def bucket_policy_arn(bucket: str, key: Optional[str] = None) -> str:
+    suffix = "/*" if key is None else f"/{key}"
+    return f"arn:aws:s3:::{bucket}{suffix}"
+
+
+def assert_s3_access_denied(call: Callable[[], object]) -> None:
+    with pytest.raises(Exception, match=ACCESS_DENIED):
+        call()
+
+
+def assert_object_readable(client: Any, bucket: str, key: str, file_path: str) -> None:
+    got_object = s3_object.get_object_s3(client, bucket, key)
+    assert get_file_hash(got_object) == get_file_hash(file_path), f"Payload of {key} differs"
