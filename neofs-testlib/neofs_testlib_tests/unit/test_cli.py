@@ -336,3 +336,50 @@ class TestCli(TestCase):
             expected_command,
             options=CommandOptions(interactive_inputs=None, close_stdin=False, timeout=180, check=True, no_log=False),
         )
+
+    def test_fschain_refill_gas(self):
+        alphabet_wallets = "alphabet_wallets"
+        gas = "200.0"
+        expected_options = CommandOptions(
+            interactive_inputs=None, close_stdin=False, timeout=180, check=True, no_log=False
+        )
+
+        shell = Mock()
+        neofs_adm = NeofsAdm(
+            config_file=self.config_file,
+            neofs_adm_exec_path=self.neofs_adm_exec_path,
+            shell=shell,
+        )
+        neofs_adm.fschain.refill_gas(
+            rpc_endpoint=self.rpc_endpoint,
+            alphabet_wallets=alphabet_wallets,
+            gas=gas,
+            wallet_address=self.address,
+        )
+
+        expected_command = (
+            f"{self.neofs_adm_exec_path} --config {self.config_file} fschain refill-gas "
+            f"--rpc-endpoint '{self.rpc_endpoint}' --alphabet-wallets '{alphabet_wallets}' "
+            f"--gas '{gas}' --wallet-address '{self.address}'"
+        )
+        shell.exec.assert_called_once_with(expected_command, options=expected_options)
+
+        shell = Mock()
+        neofs_adm = NeofsAdm(
+            config_file=self.config_file,
+            neofs_adm_exec_path=self.neofs_adm_exec_path,
+            shell=shell,
+        )
+        neofs_adm.fschain.refill_gas(
+            rpc_endpoint=self.rpc_endpoint,
+            alphabet_wallets=alphabet_wallets,
+            storage_wallet=self.wallet,
+            gas=gas,
+        )
+
+        expected_command = (
+            f"{self.neofs_adm_exec_path} --config {self.config_file} fschain refill-gas "
+            f"--rpc-endpoint '{self.rpc_endpoint}' --alphabet-wallets '{alphabet_wallets}' "
+            f"--storage-wallet '{self.wallet}' --gas '{gas}'"
+        )
+        shell.exec.assert_called_once_with(expected_command, options=expected_options)

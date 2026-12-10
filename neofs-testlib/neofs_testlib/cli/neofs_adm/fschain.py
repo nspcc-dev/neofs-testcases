@@ -219,7 +219,7 @@ class NeofsAdmFSChain(CliCommand):
         self,
         rpc_endpoint: str,
         alphabet_wallets: str,
-        storage_wallet: str,
+        storage_wallet: Optional[str] = None,
         gas: Optional[str] = None,
         wallet_address: Optional[str] = None,
     ) -> CommandResult:
@@ -229,7 +229,8 @@ class NeofsAdmFSChain(CliCommand):
             alphabet_wallets: Path to alphabet wallets dir.
             gas: Additional amount of GAS to transfer.
             rpc_endpoint: N3 RPC node endpoint.
-            storage_wallet: Path to new storage node wallet.
+            storage_wallet: Path to new storage node wallet (mutually exclusive with wallet_address).
+            wallet_address: Recipient wallet address (mutually exclusive with storage_wallet).
 
         Returns:
             Command's result.
