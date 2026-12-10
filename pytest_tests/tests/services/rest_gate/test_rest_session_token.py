@@ -799,7 +799,6 @@ class TestRestSessionTokenV2(TestNeofsRestBase):
             neofs_env.neofs_adm().fschain.refill_gas(
                 rpc_endpoint=f"http://{neofs_env.fschain_rpc}",
                 alphabet_wallets=neofs_env.alphabet_wallets_dir,
-                storage_wallet=owner_wallet.path,
                 gas=200,
                 wallet_address=owner_wallet.address,
             )
@@ -860,7 +859,6 @@ class TestRestSessionTokenV2(TestNeofsRestBase):
             neofs_env.neofs_adm().fschain.refill_gas(
                 rpc_endpoint=f"http://{neofs_env.fschain_rpc}",
                 alphabet_wallets=neofs_env.alphabet_wallets_dir,
-                storage_wallet=self.user_wallet.path,
                 gas=200,
                 wallet_address=self.user_wallet.address,
             )

@@ -364,8 +364,8 @@ class TestContainerRevisions(TestNeofsBase):
             self._assert_payload(current_owner_wallet, cid, oid_a, source_a, endpoint)
 
         with allure.step("Fund both wallets and transfer the container"):
-            refill_gas(self.neofs_env, current_owner_wallet, current_owner.address)
-            refill_gas(self.neofs_env, new_owner_wallet, new_owner.address)
+            refill_gas(self.neofs_env, current_owner.address)
+            refill_gas(self.neofs_env, new_owner.address)
             validate_nep11_attributes(self.neofs_env, current_owner_wallet, current_owner.address, cid)
             perform_ownership_transfer(
                 self.neofs_env,
