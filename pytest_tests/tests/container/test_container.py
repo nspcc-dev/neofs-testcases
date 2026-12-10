@@ -334,8 +334,8 @@ class TestContainer(TestNeofsBase):
             )
 
         with allure.step("Add some gas to make transfer command"):
-            refill_gas(self.neofs_env, current_owner_wallet_path, current_owner_account.address)
-            refill_gas(self.neofs_env, new_owner_wallet_path, new_owner_account.address)
+            refill_gas(self.neofs_env, current_owner_account.address)
+            refill_gas(self.neofs_env, new_owner_account.address)
 
         validate_nep11_attributes(self.neofs_env, current_owner_wallet_path, current_owner_account.address, cid)
 
@@ -435,9 +435,9 @@ class TestContainer(TestNeofsBase):
             )
 
         with allure.step("Refill gas for all owners"):
-            refill_gas(self.neofs_env, owner_a_wallet_path, owner_a_account.address)
-            refill_gas(self.neofs_env, owner_b_wallet_path, owner_b_account.address)
-            refill_gas(self.neofs_env, owner_c_wallet_path, owner_c_account.address)
+            refill_gas(self.neofs_env, owner_a_account.address)
+            refill_gas(self.neofs_env, owner_b_account.address)
+            refill_gas(self.neofs_env, owner_c_account.address)
 
         validate_nep11_attributes(self.neofs_env, owner_a_wallet_path, owner_a_account.address, cid)
 
@@ -546,8 +546,8 @@ class TestContainer(TestNeofsBase):
                 object_ids.append(oid)
 
         with allure.step("Refill gas for wallets"):
-            refill_gas(self.neofs_env, current_owner_wallet_path, current_owner_account.address)
-            refill_gas(self.neofs_env, new_owner_wallet_path, new_owner_account.address)
+            refill_gas(self.neofs_env, current_owner_account.address)
+            refill_gas(self.neofs_env, new_owner_account.address)
 
         validate_nep11_attributes(self.neofs_env, current_owner_wallet_path, current_owner_account.address, cid)
 
@@ -648,8 +648,8 @@ class TestContainer(TestNeofsBase):
             )
 
         with allure.step("Refill gas for both owners"):
-            refill_gas(self.neofs_env, owner_a_wallet_path, owner_a_account.address)
-            refill_gas(self.neofs_env, owner_b_wallet_path, owner_b_account.address)
+            refill_gas(self.neofs_env, owner_a_account.address)
+            refill_gas(self.neofs_env, owner_b_account.address)
 
         validate_nep11_attributes(self.neofs_env, owner_a_wallet_path, owner_a_account.address, cid)
 
@@ -766,8 +766,8 @@ class TestContainer(TestNeofsBase):
             )
 
         with allure.step("Refill gas for both owners"):
-            refill_gas(self.neofs_env, owner_a_wallet_path, owner_a_account.address)
-            refill_gas(self.neofs_env, owner_b_wallet_path, owner_b_account.address)
+            refill_gas(self.neofs_env, owner_a_account.address)
+            refill_gas(self.neofs_env, owner_b_account.address)
 
         with allure.step("Validate initial ownership state"):
             validate_nep11_attributes(self.neofs_env, owner_a_wallet_path, owner_a_account.address, container_a_id)

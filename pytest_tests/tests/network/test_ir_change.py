@@ -74,7 +74,6 @@ def test_replace_ir_node_from_main_chain(neofs_env_4_ir_with_mainchain: NeoFSEnv
         neofs_adm.fschain.refill_gas(
             rpc_endpoint=f"http://{neofs_env.fschain_rpc}",
             alphabet_wallets=neofs_env.alphabet_wallets_dir,
-            storage_wallet=new_inner_ring_node.alphabet_wallet.path,
             gas="1000.0",
             wallet_address=new_ir_accounts[0].address,
         )

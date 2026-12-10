@@ -395,11 +395,10 @@ def create_multi_account_wallet(neofs_env: NeoFSEnv, accounts: list[neo3_account
     return wallet_path
 
 
-def refill_gas(neofs_env: NeoFSEnv, wallet_path: str, address: str, amount: str = "200.0") -> None:
+def refill_gas(neofs_env: NeoFSEnv, address: str, amount: str = "200.0") -> None:
     neofs_env.neofs_adm().fschain.refill_gas(
         rpc_endpoint=f"http://{neofs_env.fschain_rpc}",
         alphabet_wallets=neofs_env.alphabet_wallets_dir,
-        storage_wallet=wallet_path,
         gas=amount,
         wallet_address=address,
     )
