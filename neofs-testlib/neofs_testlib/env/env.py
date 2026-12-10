@@ -52,7 +52,7 @@ from helpers.common import (
     get_assets_dir_path,
 )
 from helpers.neofs_verbs import CONFIG_KEYS_MAPPING, get_netmap_netinfo
-from helpers.utility import parse_container_payment_status, parse_version
+from helpers.utility import parse_container_payment_status
 from tenacity import retry, stop_after_attempt, wait_exponential, wait_fixed
 
 from neofs_testlib.cli import NeofsAdm, NeofsCli, NeofsLens, NeoGo
@@ -308,7 +308,7 @@ class NeoFSEnv:
         return parse_container_payment_status(result.stdout)
 
     @allure.step("Provision node-key TLS certificate")
-    def generate_node_tls_cert(self, wallet: "NodeWallet", cert_path: str, key_path: Optional[str] = None):
+    def generate_node_tls_cert(self, wallet: "NodeWallet", cert_path: str):
         raw_key = wallet_utils.get_private_key_from_wallet(wallet.path, wallet.address, wallet.password)
         private_key = ec.derive_private_key(int.from_bytes(raw_key, "big"), ec.SECP256R1())
         ca_cert, ca_key = self.init_local_ca()
@@ -350,14 +350,6 @@ class NeoFSEnv:
             .sign(ca_key, hashes.SHA256())
         )
         Path(cert_path).write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-        if key_path:
-            Path(key_path).write_bytes(
-                private_key.private_bytes(
-                    serialization.Encoding.PEM,
-                    serialization.PrivateFormat.PKCS8,
-                    serialization.NoEncryption(),
-                )
-            )
 
     def init_local_ca(self) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
         """
@@ -1264,10 +1256,6 @@ class NeoFSEnv:
                 return line.split("Version:")[1].strip()
         return ""
 
-    def requires_tls_key_config(self) -> bool:
-        node_version = self.get_binary_version(self.neofs_node_path)
-        return parse_version(node_version) <= parse_version("0.55.0")
-
     def get_object_size(self, object_type: str) -> int:
         if object_type == ObjectType.SIMPLE.value:
             return int(SIMPLE_OBJECT_SIZE) if int(SIMPLE_OBJECT_SIZE) < self.max_object_size else self.max_object_size
@@ -1674,7 +1662,6 @@ class StorageNode(ResurrectableProcess):
         self.object_batch_size = object_batch_size
         self.tls_enabled = with_tls
         self.tls_cert_path = None
-        self.tls_key_path = None
         self.tls_endpoint = f"{self.neofs_env.domain}:{NeoFSEnv.get_available_port()}" if with_tls else None
         if attrs:
             self.attrs.update(attrs)
@@ -1719,11 +1706,7 @@ class StorageNode(ResurrectableProcess):
         self.tls_cert_path = self.neofs_env._generate_temp_file(
             self.sn_dir, extension="crt", prefix=f"sn_{self.sn_number}_tls_cert"
         )
-        if self.neofs_env.requires_tls_key_config():
-            self.tls_key_path = self.neofs_env._generate_temp_file(
-                self.sn_dir, extension="key", prefix=f"sn_{self.sn_number}_tls_key"
-            )
-        self.neofs_env.generate_node_tls_cert(self.wallet, self.tls_cert_path, self.tls_key_path)
+        self.neofs_env.generate_node_tls_cert(self.wallet, self.tls_cert_path)
 
     @allure.step("Start storage node")
     def start(self, fresh=True, prepared_wallet: Optional[NodeWallet] = None, wait_until_ready=True):
@@ -1767,7 +1750,6 @@ class StorageNode(ResurrectableProcess):
                     grpc_endpoint=self.endpoint,
                     tls_grpc_endpoint=self.tls_endpoint,
                     tls_cert_path=self.tls_cert_path,
-                    tls_key_path=self.tls_key_path,
                 )
             logger.debug(f"Generating cli config for storage node at: {self.cli_config}")
             NeoFSEnv.generate_config_file(
@@ -1846,7 +1828,6 @@ class StorageNode(ResurrectableProcess):
                 grpc_endpoint=self.endpoint,
                 tls_grpc_endpoint=self.tls_endpoint,
                 tls_cert_path=self.tls_cert_path,
-                tls_key_path=self.tls_key_path,
             )
         time.sleep(1)
 
@@ -1885,7 +1866,6 @@ class StorageNode(ResurrectableProcess):
                 grpc_endpoint=self.endpoint,
                 tls_grpc_endpoint=self.tls_endpoint,
                 tls_cert_path=self.tls_cert_path,
-                tls_key_path=self.tls_key_path,
             )
         time.sleep(1)
 
@@ -2049,7 +2029,6 @@ class S3_GW(ResurrectableProcess):
             peers=peers,
             tree_service_endpoint=self.neofs_env.storage_nodes[0].endpoint,
             listen_domain=self.neofs_env.domain,
-            s3_gw_version=self.neofs_env.get_binary_version(self.neofs_env.neofs_s3_gw_path),
             pprof_address=self.pprof_address,
             prometheus_address=self.prometheus_address,
             internal_slicer=self.internal_slicer,
