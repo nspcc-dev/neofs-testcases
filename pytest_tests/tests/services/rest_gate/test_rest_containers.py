@@ -35,16 +35,24 @@ class TestRestContainers(TestNeofsRestBase):
         TestRestContainers.user_wallet = user_wallet
         TestRestContainers.stranger_wallet = stranger_wallet
 
+    @pytest.mark.parametrize(
+        "placement_rule",
+        [
+            pytest.param(PLACEMENT_RULE, id="rep-2"),
+            pytest.param("EC 3/1 MINPARTS 4 CBF 1", id="ec-3-1-minparts-4"),
+            pytest.param("EC 2/2 MINPARTS 3 CBF 1", id="ec-2-2-minparts-3"),
+        ],
+    )
     @pytest.mark.parametrize("wallet_connect", [True, False])
     @pytest.mark.simple
-    def test_rest_gw_containers_sanity(self, gw_endpoint: str, wallet_connect: bool):
+    def test_rest_gw_containers_sanity(self, gw_endpoint: str, wallet_connect: bool, placement_rule: str):
         session_token = generate_session_token_v2(
             gw_endpoint, self.wallet, [{"verbs": ["CONTAINER_PUT"]}], wallet_connect=wallet_connect
         )
         cid = create_container(
             gw_endpoint,
             "rest_gw_container",
-            self.PLACEMENT_RULE,
+            placement_rule,
             PUBLIC_ACL,
             session_token,
             wallet_connect=wallet_connect,
@@ -54,7 +62,7 @@ class TestRestContainers(TestNeofsRestBase):
 
         assert resp["containerId"] == cid, "Invalid containerId"
         assert resp["basicAcl"] == PUBLIC_ACL.lower().strip("0"), "Invalid ACL"
-        assert resp["placementPolicy"].replace("\n", " ") == self.PLACEMENT_RULE, "Invalid placementPolicy"
+        assert resp["placementPolicy"].replace("\n", " ") == placement_rule, "Invalid placementPolicy"
         assert resp["cannedAcl"] == EACL_PUBLIC_READ_WRITE, "Invalid cannedAcl"
 
         upload_via_rest_gate(
@@ -67,6 +75,30 @@ class TestRestContainers(TestNeofsRestBase):
             gw_endpoint, self.wallet, [{"verbs": ["CONTAINER_DELETE"]}], wallet_connect=wallet_connect
         )
         delete_container(gw_endpoint, cid, session_token, wallet_connect=wallet_connect)
+
+    @allure.title("Test REST container creation with out-of-range EC MINPARTS is rejected")
+    @pytest.mark.parametrize(
+        "placement_rule",
+        [
+            pytest.param("EC 3/1 MINPARTS 2", id="minparts-below-data"),
+            pytest.param("EC 3/1 MINPARTS 5", id="minparts-above-total"),
+        ],
+    )
+    def test_rest_gw_container_invalid_ec_minparts(self, gw_endpoint: str, placement_rule: str):
+        session_token = generate_session_token_v2(
+            gw_endpoint, self.wallet, [{"verbs": ["CONTAINER_PUT"]}], wallet_connect=True
+        )
+        resp = create_container(
+            gw_endpoint,
+            "rest_gw_container_invalid_minparts",
+            placement_rule,
+            PUBLIC_ACL,
+            session_token,
+            wallet_connect=True,
+            expect_error=True,
+        )
+
+        assert resp.status_code == 400, f"Expected status code 400, got {resp.status_code}: {resp.text}"
 
     @allure.title("Test REST EACL numeric filters")
     @pytest.mark.parametrize(
