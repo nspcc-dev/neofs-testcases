@@ -1,10 +1,16 @@
+import base64
+import hashlib
 import logging
 import os
+import zlib
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 import allure
+import pytest
+from botocore.exceptions import ClientError
 from dateutil.parser import parse
 from s3 import s3_bucket, s3_object
 
@@ -233,3 +239,86 @@ def _get_grantee(raw_acls: list[dict], grantee_type: GranteeType, permission_typ
         if grantee["Grantee"]["Type"] == grantee_type.value:
             if grantee["Permission"] == permission_type.value:
                 return grantee
+
+
+def content_md5(data: bytes) -> str:
+    """Base64-encoded MD5 digest for a Content-MD5 header."""
+    return base64.b64encode(hashlib.md5(data).digest()).decode()
+
+
+def content_crc32(data: bytes) -> str:
+    """Base64-encoded IEEE CRC32 for an x-amz-checksum-crc32 header."""
+    return base64.b64encode(zlib.crc32(data).to_bytes(4, "big")).decode()
+
+
+def mutate_s3_request(client, operation: str, mutate: Callable, call: Callable, when: str = "before-send") -> Any:
+    """Run ``call`` after ``mutate`` changes the request.
+
+    ``before-send`` runs after signing, so the change stays out of the signature.
+    ``before-sign`` includes the change in the signature.
+    """
+    event_name = f"{when}.s3.{operation}"
+
+    def _handler(request, **kwargs):
+        mutate(request)
+
+    client.meta.events.register(event_name, _handler)
+    try:
+        return call()
+    finally:
+        client.meta.events.unregister(event_name, _handler)
+
+
+def tamper_s3_body(request) -> None:
+    """Flip the first byte of a signed request body, keeping the same length."""
+    data = _request_body_bytes(request.body)
+    if not data:
+        raise AssertionError("Expected a non-empty request body")
+    flipped = bytearray(data)
+    flipped[0] ^= 0xFF
+    request.body = bytes(flipped)
+
+
+def without_content_md5(client, call: Callable, operation: str = "PutObject") -> Any:
+    """Omit the Content-MD5 boto3 adds so the payload hash is signed.
+
+    Over HTTPS, boto3 leaves ``x-amz-content-sha256`` as ``UNSIGNED-PAYLOAD``
+    when that checksum is present.
+    """
+
+    def _drop(params, **kwargs):
+        params["headers"].pop("Content-MD5", None)
+
+    event_name = f"before-call.s3.{operation}"
+    client.meta.events.register(event_name, _drop)
+    try:
+        return call()
+    finally:
+        client.meta.events.unregister(event_name, _drop)
+
+
+def assert_s3_error(func: Callable, code: str, status: int, message: Optional[str] = None) -> None:
+    """Assert a boto3 call fails with an S3 error code and HTTP status."""
+    with pytest.raises(ClientError) as caught:
+        func()
+    response = caught.value.response
+    error = response["Error"]
+    assert error["Code"] == code, response
+    assert response["ResponseMetadata"]["HTTPStatusCode"] == status, response
+    if message is not None:
+        assert message in error.get("Message", ""), response
+
+
+def _request_body_bytes(body) -> bytes:
+    if isinstance(body, str):
+        return body.encode()
+    if isinstance(body, (bytes, bytearray)):
+        return bytes(body)
+    if hasattr(body, "read"):
+        if hasattr(body, "seek"):
+            body.seek(0)
+        data = body.read()
+        if isinstance(data, str):
+            data = data.encode()
+        return data
+    raise AssertionError(f"Expected a request body, got {type(body).__name__}")
