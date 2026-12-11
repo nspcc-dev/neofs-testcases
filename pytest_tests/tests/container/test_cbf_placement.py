@@ -139,6 +139,31 @@ class TestFlexibleCBF(TestNeofsBase):
                 3,
                 f"REP 2 IN X CBF {FLEXIBLE_CBF} SELECT 3 FROM * AS X",
             ),
+            (f"REP 1 CBF {FLEXIBLE_CBF} SELECT * FROM *", 4, None),
+            (f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT * FROM * AS X", 4, None),
+            (f"REP 2 IN X CBF {FLEXIBLE_CBF} SELECT * FROM * AS X", 4, None),
+            (
+                json.dumps(
+                    {
+                        "replicas": [{"count": 1, "selector": "X"}],
+                        "containerBackupFactor": FLEXIBLE_CBF,
+                        "selectors": [{"name": "X", "count": 0, "filter": "*"}],
+                    }
+                ),
+                4,
+                f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT * FROM * AS X",
+            ),
+            (
+                json.dumps(
+                    {
+                        "replicas": [{"count": 1, "selector": "X"}],
+                        "containerBackupFactor": FLEXIBLE_CBF,
+                        "selectors": [{"name": "X", "filter": "*"}],
+                    }
+                ),
+                4,
+                f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT * FROM * AS X",
+            ),
         ],
         ids=[
             "rep2_select3",
@@ -150,6 +175,11 @@ class TestFlexibleCBF(TestNeofsBase):
             "rep2_select6_capped_at_netmap",
             "rep1_select64_verify_upper_bound",
             "rep2_select3_json_policy",
+            "rep1_select_all_unnamed",
+            "rep1_select_all",
+            "rep2_select_all",
+            "rep1_select_all_json_zero",
+            "rep1_select_all_json_omitted",
         ],
     )
     def test_flexible_cbf_rep_node_counts(
@@ -194,6 +224,8 @@ class TestFlexibleCBF(TestNeofsBase):
             (f"EC 2/1 CBF {FLEXIBLE_CBF} SELECT 4 FROM *", 4),
             (f"EC 2/1 IN X CBF {FLEXIBLE_CBF} SELECT 6 FROM * AS X", 4),
             (f"EC 1/1 IN X CBF {FLEXIBLE_CBF} SELECT 3 FROM * AS X", 3),
+            (f"EC 2/1 CBF {FLEXIBLE_CBF} SELECT * FROM *", 4),
+            (f"EC 1/1 IN X CBF {FLEXIBLE_CBF} SELECT * FROM * AS X", 4),
         ],
         ids=[
             "ec_2_1_select4",
@@ -202,6 +234,8 @@ class TestFlexibleCBF(TestNeofsBase):
             "ec_2_1_unnamed_selector_4",
             "ec_2_1_select6_capped_at_netmap",
             "ec_1_1_select3",
+            "ec_2_1_select_all_unnamed",
+            "ec_1_1_select_all",
         ],
     )
     def test_flexible_cbf_ec_node_counts(
@@ -263,6 +297,21 @@ class TestFlexibleCBF(TestNeofsBase):
                 2,
                 {"Russia"},
             ),
+            (
+                f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT * FROM RU AS X FILTER Country EQ Russia AS RU",
+                2,
+                {"Russia"},
+            ),
+            (
+                f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT * IN DISTINCT Country FROM * AS X",
+                3,
+                {"Russia", "Sweden", "Finland"},
+            ),
+            (
+                f"REP 2 IN X CBF {FLEXIBLE_CBF} SELECT * IN SAME Country FROM * AS X",
+                2,
+                {"Russia"},
+            ),
         ],
         ids=[
             "filter_ru_exact",
@@ -270,6 +319,9 @@ class TestFlexibleCBF(TestNeofsBase):
             "distinct_country_exact",
             "distinct_country_capped",
             "same_country_exact",
+            "filter_ru_select_all",
+            "distinct_country_select_all",
+            "same_country_select_all",
         ],
     )
     def test_flexible_cbf_filters_and_buckets(
@@ -308,10 +360,21 @@ class TestFlexibleCBF(TestNeofsBase):
                 f"EC 1/1 IN X EC 2/1 IN Y CBF {FLEXIBLE_CBF} SELECT 3 FROM * AS X SELECT 4 FROM * AS Y",
                 [("EC", "EC 1/1", 3), ("EC", "EC 2/1", 4)],
             ),
+            (
+                f"REP 1 IN X REP 2 IN Y CBF {FLEXIBLE_CBF} SELECT * FROM * AS X SELECT 2 FROM * AS Y",
+                [("REP", "REP 1", 4), ("REP", "REP 2", 2)],
+            ),
+            (
+                f"EC 1/1 IN X EC 2/1 IN Y CBF {FLEXIBLE_CBF} SELECT * FROM RU AS X SELECT * FROM * AS Y "
+                "FILTER Country EQ Russia AS RU",
+                [("EC", "EC 1/1", 2), ("EC", "EC 2/1", 4)],
+            ),
         ],
         ids=[
             "two_rep_descriptors",
             "two_ec_descriptors",
+            "rep_select_all_and_bounded",
+            "two_ec_select_all",
         ],
     )
     def test_flexible_cbf_multi_descriptor(
@@ -349,6 +412,23 @@ class TestFlexibleCBF(TestNeofsBase):
             ),
             (f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT 65 FROM * AS X", True, "more than 64 nodes"),
             (f"EC 2/1 IN X CBF {FLEXIBLE_CBF} SELECT 65 FROM * AS X", True, "more than 64 nodes"),
+            ("REP 1 IN X SELECT * FROM * AS X", False, r"SELECT \* with non-flexible CBF"),
+            ("REP 1 IN X SELECT * FROM * AS X", True, "zero count is allowed with flexible CBF only"),
+            ("REP 1 IN X CBF 2 SELECT * FROM * AS X", False, r"SELECT \* with non-flexible CBF"),
+            ("REP 1 IN X CBF 2 SELECT * FROM * AS X", True, "zero count is allowed with flexible CBF only"),
+            (f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT 0 FROM * AS X", False, "can't parse placement policy"),
+            (
+                f"REP 3 IN X CBF {FLEXIBLE_CBF} SELECT * FROM RU AS X FILTER Country EQ Russia AS RU",
+                False,
+                "not enough nodes to SELECT from",
+            ),
+            (f"REP 5 IN X CBF {FLEXIBLE_CBF} SELECT * FROM * AS X", False, "not enough nodes to SELECT from"),
+            (f"EC 3/2 IN X CBF {FLEXIBLE_CBF} SELECT * FROM * AS X", False, "not enough nodes to SELECT from"),
+            (
+                f"REP 3 IN X CBF {FLEXIBLE_CBF} SELECT * IN SAME Country FROM * AS X",
+                False,
+                "not enough nodes to SELECT from",
+            ),
         ],
         ids=[
             "rep_selector_below_min",
@@ -358,6 +438,15 @@ class TestFlexibleCBF(TestNeofsBase):
             "rep_filter_pool_below_min",
             "rep_select_exceeds_verify_limit",
             "ec_select_exceeds_verify_limit",
+            "select_all_default_cbf",
+            "select_all_default_cbf_force",
+            "select_all_rigid_cbf",
+            "select_all_rigid_cbf_force",
+            "select_zero_invalid_syntax",
+            "select_all_filter_pool_below_min",
+            "select_all_rep_netmap_below_min",
+            "select_all_ec_netmap_below_min",
+            "select_all_same_bucket_below_min",
         ],
     )
     def test_flexible_cbf_negative(
@@ -379,52 +468,62 @@ class TestFlexibleCBF(TestNeofsBase):
 
     def test_flexible_cbf_object_placement(self, default_wallet: NodeWallet):
         file_size = self.neofs_env.get_object_size("simple_object_size")
-        rep_rule = f"REP 2 IN X CBF {FLEXIBLE_CBF} SELECT 3 FROM * AS X"
+        rep_cases = [
+            (f"REP 2 IN X CBF {FLEXIBLE_CBF} SELECT 3 FROM * AS X", 3, 2),
+            (f"REP 1 CBF {FLEXIBLE_CBF} SELECT * FROM *", 4, 1),
+        ]
 
-        with allure.step("Create flexible CBF REP 2 / SELECT 3 container and put object"):
-            rep_cid = create_container(
-                default_wallet.path,
-                rule=rep_rule,
-                basic_acl=PUBLIC_ACL,
-                shell=self.shell,
-                endpoint=self.neofs_env.sn_rpc,
-            )
-            rep_nodes = _container_nodes(self.neofs_env, rep_cid)
-            assert len(rep_nodes) == 3, f"Expected 3 container nodes, got {len(rep_nodes)}: {rep_nodes}"
-            container_sns = {
-                storage_node_by_port(self.neofs_env, netmap_endpoint_port(node["endpoint"])) for node in rep_nodes
-            }
-            assert None not in container_sns, f"Failed to resolve all container nodes: {rep_nodes}"
+        for rep_rule, expected_nodes, expected_copies in rep_cases:
+            with allure.step(f"Create flexible CBF container ({rep_rule}) and put object"):
+                rep_cid = create_container(
+                    default_wallet.path,
+                    rule=rep_rule,
+                    basic_acl=PUBLIC_ACL,
+                    shell=self.shell,
+                    endpoint=self.neofs_env.sn_rpc,
+                )
+                rep_nodes = _container_nodes(self.neofs_env, rep_cid)
+                assert len(rep_nodes) == expected_nodes, (
+                    f"Expected {expected_nodes} container nodes, got {len(rep_nodes)}: {rep_nodes}"
+                )
+                container_sns = {
+                    storage_node_by_port(self.neofs_env, netmap_endpoint_port(node["endpoint"])) for node in rep_nodes
+                }
+                assert None not in container_sns, f"Failed to resolve all container nodes: {rep_nodes}"
 
-            rep_file = generate_file(file_size)
-            rep_oid = put_object_to_random_node(
-                default_wallet.path,
-                rep_file,
-                rep_cid,
-                shell=self.shell,
-                neofs_env=self.neofs_env,
-            )
+                rep_file = generate_file(file_size)
+                rep_oid = put_object_to_random_node(
+                    default_wallet.path,
+                    rep_file,
+                    rep_cid,
+                    shell=self.shell,
+                    neofs_env=self.neofs_env,
+                )
 
-        with allure.step("Verify object has 2 copies inside the 3 container nodes and is readable"):
-            holders = get_nodes_with_object(
-                rep_cid,
-                rep_oid,
-                shell=self.shell,
-                nodes=self.neofs_env.storage_nodes,
-                neofs_env=self.neofs_env,
-            )
-            assert len(holders) == 2, f"Expected 2 object copies for REP 2, got {len(holders)}: {holders}"
-            assert set(holders) <= container_sns, (
-                f"Object holders {holders} must be a subset of container nodes {container_sns}"
-            )
-            got = get_object(
-                default_wallet.path,
-                rep_cid,
-                rep_oid,
-                shell=self.shell,
-                endpoint=self.neofs_env.sn_rpc,
-            )
-            assert get_file_hash(got) == get_file_hash(rep_file)
+            with allure.step("Verify object placement and readability from every storage node"):
+                holders = get_nodes_with_object(
+                    rep_cid,
+                    rep_oid,
+                    shell=self.shell,
+                    nodes=self.neofs_env.storage_nodes,
+                    neofs_env=self.neofs_env,
+                )
+                assert len(holders) == expected_copies, (
+                    f"Expected {expected_copies} object copies for '{rep_rule}', got {len(holders)}: {holders}"
+                )
+                assert set(holders) <= container_sns, (
+                    f"Object holders {holders} must be a subset of container nodes {container_sns}"
+                )
+                rep_file_hash = get_file_hash(rep_file)
+                for sn in self.neofs_env.storage_nodes:
+                    got = get_object(
+                        default_wallet.path,
+                        rep_cid,
+                        rep_oid,
+                        shell=self.shell,
+                        endpoint=sn.endpoint,
+                    )
+                    assert get_file_hash(got) == rep_file_hash
 
         ec_rule = f"EC 2/1 IN X CBF {FLEXIBLE_CBF} SELECT 4 FROM * AS X"
         with allure.step("Create flexible CBF EC 2/1 / SELECT 4 container and put object"):
@@ -463,8 +562,10 @@ class TestFlexibleCBF(TestNeofsBase):
         neofs_env = neofs_env_function_scope
         rep_rule = f"REP 2 IN X CBF {FLEXIBLE_CBF} SELECT 5 FROM * AS X"
         ec_rule = f"EC 2/1 IN X CBF {FLEXIBLE_CBF} SELECT 5 FROM * AS X"
+        rep_all_rule = f"REP 1 CBF {FLEXIBLE_CBF} SELECT * FROM *"
+        ec_all_rule = f"EC 2/1 CBF {FLEXIBLE_CBF} SELECT * FROM *"
 
-        with allure.step("Create REP and EC containers with SELECT 5 cap on 4 storage nodes"):
+        with allure.step("Create REP and EC containers with SELECT 5 and SELECT * on 4 storage nodes"):
             rep_cid = create_container(
                 default_wallet.path,
                 rule=rep_rule,
@@ -477,10 +578,24 @@ class TestFlexibleCBF(TestNeofsBase):
                 shell=neofs_env.shell,
                 endpoint=neofs_env.sn_rpc,
             )
+            rep_all_cid = create_container(
+                default_wallet.path,
+                rule=rep_all_rule,
+                shell=neofs_env.shell,
+                endpoint=neofs_env.sn_rpc,
+            )
+            ec_all_cid = create_container(
+                default_wallet.path,
+                rule=ec_all_rule,
+                shell=neofs_env.shell,
+                endpoint=neofs_env.sn_rpc,
+            )
             assert len(_container_nodes(neofs_env, rep_cid)) == 4
             assert len(_container_nodes(neofs_env, ec_cid)) == 4
+            assert len(_container_nodes(neofs_env, rep_all_cid)) == 4
+            assert len(_container_nodes(neofs_env, ec_all_cid)) == 4
 
-        with allure.step("Add 5th storage node and verify both containers grow to 5 nodes"):
+        with allure.step("Add 5th storage node and verify all containers grow to 5 nodes"):
             neofs_env.deploy_storage_nodes(
                 count=1,
                 node_attrs={0: ["UN-LOCODE:DE FRA", "Price:55"]},
@@ -489,8 +604,10 @@ class TestFlexibleCBF(TestNeofsBase):
             neofs_epoch.tick_epoch_and_wait(neofs_env)
             assert len(_container_nodes(neofs_env, rep_cid)) == 5
             assert len(_container_nodes(neofs_env, ec_cid)) == 5
+            assert len(_container_nodes(neofs_env, rep_all_cid)) == 5
+            assert len(_container_nodes(neofs_env, ec_all_cid)) == 5
 
-        with allure.step("Add 6th storage node and verify both containers stay capped at 5 nodes"):
+        with allure.step("Add 6th storage node and verify SELECT 5 stays capped at 5 while SELECT * grows to 6"):
             neofs_env.deploy_storage_nodes(
                 count=1,
                 node_attrs={0: ["UN-LOCODE:NL AMS", "Price:66"]},
@@ -499,3 +616,5 @@ class TestFlexibleCBF(TestNeofsBase):
             neofs_epoch.tick_epoch_and_wait(neofs_env)
             assert len(_container_nodes(neofs_env, rep_cid)) == 5
             assert len(_container_nodes(neofs_env, ec_cid)) == 5
+            assert len(_container_nodes(neofs_env, rep_all_cid)) == 6
+            assert len(_container_nodes(neofs_env, ec_all_cid)) == 6
