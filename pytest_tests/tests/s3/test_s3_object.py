@@ -34,6 +34,47 @@ def pytest_generate_tests(metafunc):
     parametrize_clients(metafunc)
 
 
+def s3_path_encode(value: str) -> str:
+    """Percent-encode a key the way ListObjects does for encoding-type=url."""
+    safe = set(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_./*")
+    encoded = []
+    for byte in value.encode():
+        if byte in safe:
+            encoded.append(chr(byte))
+        else:
+            encoded.append(f"%{byte:02X}")
+    return "".join(encoded)
+
+
+CONTENT_HEADERS = {
+    "ContentType": "application/x-custom",
+    "CacheControl": "max-age=3600",
+    "ContentDisposition": 'attachment; filename="h.bin"',
+    "ContentEncoding": "gzip",
+    "ContentLanguage": "en-US",
+}
+_STORED_HEADER_NAMES = (
+    "content-type",
+    "cache-control",
+    "content-disposition",
+    "content-encoding",
+    "content-language",
+)
+
+
+def _assert_stored_content_headers(response: dict) -> None:
+    for name, value in CONTENT_HEADERS.items():
+        actual = response.get(name)
+        if name == "ContentEncoding" and isinstance(actual, str):
+            # The AWS CLI streaming signer appends aws-chunked to the encoding it sends.
+            tokens = [token.strip() for token in actual.split(",") if token.strip() != "aws-chunked"]
+            actual = ",".join(tokens)
+        assert actual == value, response
+    metadata = {key.lower(): meta_value for key, meta_value in (response.get("Metadata") or {}).items()}
+    for name in _STORED_HEADER_NAMES:
+        assert name not in metadata, response
+
+
 class TestS3Object(TestNeofsS3Base):
     @staticmethod
     def object_key_from_file_path(full_path: str) -> str:
@@ -902,6 +943,65 @@ class TestS3Object(TestNeofsS3Base):
             self.neofs_env.s3_gw.stop()
             self.neofs_env.s3_gw.internal_slicer = False
             self.neofs_env.s3_gw.start(fresh=False)
+
+    @allure.title("Test S3: non-ASCII keys are listed in full with URL encoding")
+    @pytest.mark.simple
+    def test_s3_list_non_ascii_key(self, bucket):
+        object_key = "café file+1/文档.txt"
+        nested_key = "café file+1/вложенный/a.txt"
+        prefix = "café file+1/"
+        nested_prefix = "café file+1/вложенный/"
+        payload = "non-ascii-key"
+        file_path = generate_file_with_content(len(payload), content=payload)
+
+        with allure.step("Put objects whose keys contain multi-byte characters, a space and a plus"):
+            s3_object.put_object_s3(self.s3_client, bucket, file_path, object_key)
+            s3_object.put_object_s3(self.s3_client, bucket, file_path, nested_key)
+
+        with allure.step("ListObjects and ListObjectsV2 return the original keys"):
+            for list_objects in (s3_object.list_objects_s3, s3_object.list_objects_s3_v2):
+                listed = list_objects(self.s3_client, bucket)
+                assert object_key in listed, listed
+                assert nested_key in listed, listed
+
+        with allure.step("encoding-type=url returns the full percent-encoded key and common prefix"):
+            for list_objects in (s3_object.list_objects_s3, s3_object.list_objects_s3_v2):
+                response = list_objects(
+                    self.s3_client,
+                    bucket,
+                    full_output=True,
+                    encoding_type="url",
+                    prefix=prefix,
+                    delimiter="/",
+                )
+                keys = [item["Key"] for item in response.get("Contents", [])]
+                prefixes = [item["Prefix"] for item in response.get("CommonPrefixes", [])]
+                assert keys == [s3_path_encode(object_key)], response
+                assert prefixes == [s3_path_encode(nested_prefix)], response
+
+        with allure.step("GetObject by the original key returns the payload"):
+            got_object = s3_object.get_object_s3(self.s3_client, bucket, object_key)
+            assert get_file_hash(got_object) == get_file_hash(file_path), "Object payload differs"
+
+    @allure.title("Test S3: content headers are stored and returned")
+    @pytest.mark.simple
+    def test_s3_object_content_headers(self, bucket):
+        object_key = "content-headers"
+        payload = "content-headers-payload"
+        file_path = generate_file_with_content(len(payload), content=payload)
+
+        with allure.step("Put an object with content headers"):
+            s3_object.put_object_s3(self.s3_client, bucket, file_path, object_key, **CONTENT_HEADERS)
+
+        with allure.step("HeadObject returns the headers and does not copy them into user metadata"):
+            head = s3_object.head_object_s3(self.s3_client, bucket, object_key)
+            _assert_stored_content_headers(head)
+
+        with allure.step("GetObject returns the same headers and the original payload"):
+            response = s3_object.get_object_s3(self.s3_client, bucket, object_key, full_output=True)
+            _assert_stored_content_headers(response)
+            got_object = s3_object.get_object_s3(self.s3_client, bucket, object_key)
+            assert get_file_hash(got_object) == get_file_hash(file_path), "Object payload differs"
 
 
 @allure.title("S3 GW connected to a TLS storage node performs object round-trip")
