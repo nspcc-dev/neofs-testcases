@@ -329,6 +329,7 @@ def get_object_s3(
     full_output: bool = False,
     if_match: Optional[str] = None,
     if_none_match: Optional[str] = None,
+    with_content: bool = False,
 ):
     filename = os.path.join(get_assets_dir_path(), str(uuid.uuid4()))
     try:
@@ -351,6 +352,14 @@ def get_object_s3(
 
         response = s3_client.get_object(**params)
         log_command_execution("S3 Get objects result", response)
+
+        if with_content:
+            if isinstance(s3_client, AwsCliClient):
+                with open(filename, "rb") as get_file:
+                    content = get_file.read()
+            else:
+                content = response["Body"].read()
+            return content, response
 
         if not isinstance(s3_client, AwsCliClient):
             with open(f"{filename}", "wb") as get_file:

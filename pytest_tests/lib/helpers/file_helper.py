@@ -68,22 +68,23 @@ def generate_file(size: int) -> str:
 def generate_file_with_content(
     size: int,
     file_path: Optional[str] = None,
-    content: Optional[str] = None,
+    content: Optional[str | bytes] = None,
 ) -> str:
     """Creates a new file with specified content.
 
     Args:
         file_path: Path to the file that should be created. If not specified, then random file
             path will be generated.
-        content: Content that should be stored in the file. If not specified, then random binary
-            content will be generated.
+        content: Content that should be stored in the file. Bytes are written in binary mode.
+            Text is written as text. If not specified, then random binary content will be generated.
 
     Returns:
         Path to the generated file.
     """
     mode = "w+"
-    if content is None:
-        content = os.urandom(size)
+    if content is None or isinstance(content, (bytes, bytearray)):
+        if content is None:
+            content = os.urandom(size)
         mode = "wb"
 
     if not file_path:

@@ -8,12 +8,16 @@ import pytest
 from helpers.file_helper import generate_file
 from helpers.s3_helper import (
     NO_SUCH_TAGS_ERROR,
+    assert_object_with_tag_count,
     check_tags_by_bucket,
     check_tags_by_object,
     object_key_from_file_path,
+    put_object_payload,
 )
 from s3 import s3_bucket, s3_object
 from s3.s3_base import TestNeofsS3Base
+
+PAYLOAD = b"object-tagging-payload"
 
 
 def pytest_generate_tests(metafunc):
@@ -138,3 +142,56 @@ class TestS3Tagging(TestNeofsS3Base):
             s3_object.put_object_s3(self.s3_client, bucket, file_path)
             time.sleep(1)
             check_tags_by_object(self.s3_client, bucket, file_name, [])
+
+    @allure.title("Test S3: DeleteObjectTagging removes tags set by PutObject")
+    @pytest.mark.simple
+    def test_s3_delete_inline_object_tags(self, bucket):
+        object_key = "inline-tags"
+        tagging = "color=blue&size=large"
+
+        with allure.step("PutObject stores the tags from the tagging header"):
+            put_object_payload(self.s3_client, bucket, object_key, PAYLOAD, Tagging=tagging)
+            time.sleep(1)
+            check_tags_by_object(self.s3_client, bucket, object_key, [("color", "blue"), ("size", "large")])
+            assert_object_with_tag_count(self.s3_client, bucket, object_key, PAYLOAD, 2)
+
+        with allure.step("DeleteObjectTagging removes those tags and the tagging count"):
+            s3_object.delete_object_tagging(self.s3_client, bucket, object_key)
+            time.sleep(1)
+            check_tags_by_object(self.s3_client, bucket, object_key, [])
+            assert_object_with_tag_count(self.s3_client, bucket, object_key, PAYLOAD, 0)
+
+        with allure.step("A later PutObjectTagging sets the tagging count"):
+            s3_object.put_object_tagging(self.s3_client, bucket, object_key, tags=[("color", "red")])
+            time.sleep(1)
+            check_tags_by_object(self.s3_client, bucket, object_key, [("color", "red")])
+            assert_object_with_tag_count(self.s3_client, bucket, object_key, PAYLOAD, 1)
+
+        with allure.step("An empty PutObjectTagging clears the tagging count"):
+            s3_object.put_object_tagging(self.s3_client, bucket, object_key, tags=[])
+            time.sleep(1)
+            check_tags_by_object(self.s3_client, bucket, object_key, [])
+            assert_object_with_tag_count(self.s3_client, bucket, object_key, PAYLOAD, 0)
+
+    @allure.title("Test S3: GetObject returns the object after several PutObjectTagging calls")
+    @pytest.mark.simple
+    def test_s3_repeated_object_tagging(self, bucket):
+        object_key = "repeated-tags"
+        tag_sets = (
+            [("color", "blue")],
+            [("color", "red"), ("size", "large")],
+            [("color", "green")],
+        )
+
+        with allure.step("Put an object without tags"):
+            put_object_payload(self.s3_client, bucket, object_key, PAYLOAD)
+            time.sleep(1)
+            check_tags_by_object(self.s3_client, bucket, object_key, [])
+            assert_object_with_tag_count(self.s3_client, bucket, object_key, PAYLOAD, 0)
+
+        for tags in tag_sets:
+            with allure.step(f"PutObjectTagging with {len(tags)} tags keeps the object body"):
+                s3_object.put_object_tagging(self.s3_client, bucket, object_key, tags=tags)
+                time.sleep(1)
+                check_tags_by_object(self.s3_client, bucket, object_key, tags)
+                assert_object_with_tag_count(self.s3_client, bucket, object_key, PAYLOAD, len(tags))
