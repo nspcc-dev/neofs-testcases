@@ -4,15 +4,20 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
+import base58
 import botocore.auth
 import pytest
 from botocore.auth import S3SigV4Auth, S3SigV4QueryAuth
 from botocore.awsrequest import AWSRequest
 from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
+
+UNSIGNED_PAYLOAD_TRAILER = "STREAMING-UNSIGNED-PAYLOAD-TRAILER"
+SIGNED_PAYLOAD_TRAILER = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD-TRAILER"
+UNSUPPORTED_SUBRESOURCES = ("analytics", "inventory", "metrics", "intelligent-tiering")
 
 
 def utc_now() -> datetime:
@@ -42,9 +47,57 @@ def sign_at(when: datetime) -> Iterator[None]:
         botocore.auth.datetime = real_module
 
 
+def contract_access_key() -> str:
+    """A 16-byte contract id. Base58 never contains ``0``, so this is not a legacy address."""
+    return base58.b58encode(b"\x11" * 16).decode()
+
+
+def legacy_access_key() -> str:
+    """A ``cid0oid`` key for a container and object that are not an access box."""
+    container_id = base58.b58encode(b"\x11" * 32).decode()
+    object_id = base58.b58encode(b"\x22" * 32).decode()
+    return f"{container_id}0{object_id}"
+
+
+def replace_query(url: str, **params: str | None) -> str:
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    for key, value in params.items():
+        if value is None:
+            query.pop(key, None)
+        else:
+            query[key] = value
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def post_form(date: str) -> tuple[bytes, str]:
+    boundary = "----neofs-status-codes"
+    fields = (
+        ("key", "posted-object"),
+        ("policy", "e30="),
+        ("x-amz-credential", "key/20151229/us-east-1/s3/aws4_request"),
+        ("x-amz-date", date),
+        ("x-amz-signature", "00"),
+    )
+    chunks = []
+    for name, value in fields:
+        chunks.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n')
+    chunks.append(f"--{boundary}--\r\n")
+    return "".join(chunks).encode(), f"multipart/form-data; boundary={boundary}"
+
+
 def s3_object_url(client, bucket: str, object_key: str) -> str:
     endpoint = client.meta.endpoint_url.rstrip("/")
     return f"{endpoint}/{bucket}/{object_key}"
+
+
+class _FixedPayload(S3SigV4Auth):
+    def __init__(self, credentials: Credentials, service_name: str, region_name: str, payload_hash: str) -> None:
+        super().__init__(credentials, service_name, region_name)
+        self._payload_hash = payload_hash
+
+    def payload(self, request: AWSRequest) -> str:
+        return self._payload_hash
 
 
 def sign_s3_request(
@@ -55,14 +108,23 @@ def sign_s3_request(
     region: str,
     presign: bool = False,
     expires: int = 600,
+    payload_hash: str | None = None,
 ) -> tuple[str, dict]:
-    """Sign ``headers``, including ``User-Agent``, which botocore otherwise skips."""
+    """Sign ``headers``, including ``User-Agent``, which botocore otherwise skips.
+
+    ``payload_hash`` replaces the ``x-amz-content-sha256`` value the signer would
+    compute, so a streaming trailer declaration can be signed.
+    """
+    if presign and payload_hash is not None:
+        raise ValueError("payload_hash is not supported with presign=True")
+
     request = AWSRequest(method=method, url=url, headers=dict(headers))
-    signer = (
-        S3SigV4QueryAuth(credentials, "s3", region, expires=expires)
-        if presign
-        else S3SigV4Auth(credentials, "s3", region)
-    )
+    if presign:
+        signer = S3SigV4QueryAuth(credentials, "s3", region, expires=expires)
+    elif payload_hash is not None:
+        signer = _FixedPayload(credentials, "s3", region, payload_hash)
+    else:
+        signer = S3SigV4Auth(credentials, "s3", region)
     blacklist = botocore.auth.SIGNED_HEADERS_BLACKLIST
     saved = list(blacklist)
     blacklist[:] = [name for name in saved if name != "user-agent"]
