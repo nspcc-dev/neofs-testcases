@@ -8,15 +8,7 @@ from collections.abc import Callable
 import allure
 import pytest
 import yaml
-from helpers.utility import parse_version
 from neofs_testlib.env.env import NeoFSEnv
-
-
-@pytest.fixture(autouse=True)
-def skip_for_older_node(neofs_env_single_sn: NeoFSEnv) -> None:
-    node_version = neofs_env_single_sn.get_binary_version(neofs_env_single_sn.neofs_node_path)
-    if parse_version(node_version) <= parse_version("0.55.0"):
-        pytest.skip(f"current SIGHUP tests are not supported by neofs-node {node_version} (<= 0.55.0)")
 
 
 def is_port_in_use(host: str, port: str | int) -> bool:

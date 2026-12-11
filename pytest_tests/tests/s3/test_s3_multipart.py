@@ -11,7 +11,6 @@ from helpers.s3_helper import (
     parametrize_clients,
     set_bucket_versioning,
 )
-from helpers.utility import parse_version
 from s3 import s3_bucket, s3_object
 from s3.s3_base import TestNeofsS3Base
 
@@ -25,11 +24,6 @@ def pytest_generate_tests(metafunc):
 
 
 class TestS3Multipart(TestNeofsS3Base):
-    def _skip_if_arbitrary_parts_not_supported(self):
-        s3_gw_version = self.neofs_env.get_binary_version(self.neofs_env.neofs_s3_gw_path)
-        if parse_version(s3_gw_version) <= parse_version("0.47.0"):
-            pytest.skip(f"Arbitrary multipart parts are not supported by neofs-s3-gw {s3_gw_version} (<= 0.47.0)")
-
     @allure.title("Test S3 Object Multipart API")
     def test_s3_object_multipart(self):
         bucket = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-1")
@@ -100,7 +94,6 @@ class TestS3Multipart(TestNeofsS3Base):
 
     @allure.title("Test S3 Multipart with gaps in part numbers")
     def test_s3_object_multipart_with_gaps(self):
-        self._skip_if_arbitrary_parts_not_supported()
         bucket = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-1")
         part_numbers = [1, 5, 14]
         file_name_large = generate_file(PART_SIZE * len(part_numbers))
@@ -129,7 +122,6 @@ class TestS3Multipart(TestNeofsS3Base):
 
     @allure.title("Test S3 Multipart completion with a subset of uploaded parts")
     def test_s3_object_multipart_complete_subset_of_parts(self):
-        self._skip_if_arbitrary_parts_not_supported()
         bucket = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-1")
         parts_count = 5
         completed_part_numbers = [1, 3, 5]

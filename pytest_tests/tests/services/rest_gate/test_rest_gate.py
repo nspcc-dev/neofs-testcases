@@ -18,7 +18,7 @@ from helpers.rest_gate import (
     try_to_get_object_and_expect_error,
     upload_via_rest_gate,
 )
-from helpers.utility import parse_version, wait_for_gc_pass_on_storage_nodes
+from helpers.utility import wait_for_gc_pass_on_storage_nodes
 from helpers.wellknown_acl import PUBLIC_ACL
 from neofs_testlib.env.env import REST_GW, NeoFSEnv, NodeWallet
 from rest_gw.rest_base import TestNeofsRestBase
@@ -491,10 +491,6 @@ class TestRestGate(TestNeofsRestBase):
     @pytest.mark.simple
     @pytest.mark.parametrize("placement_rule", PLACEMENT_RULE_PARAMS)
     def test_expiration_headers_in_rest(self, gw_params, placement_rule):
-        rest_gw_version = self.neofs_env.get_binary_version(self.neofs_env.neofs_rest_gw_path)
-        if parse_version(rest_gw_version) <= parse_version("0.19.1"):
-            pytest.skip(f"Expiration headers are not supported by neofs-rest-gw {rest_gw_version}")
-
         endpoint = self.neofs_env.sn_rpc
 
         cid = create_container(

@@ -12,7 +12,6 @@ from helpers.s3_helper import (
     set_bucket_versioning,
     verify_acls,
 )
-from helpers.utility import parse_version
 from s3 import s3_bucket, s3_object
 from s3.s3_base import TestNeofsS3Base
 
@@ -202,13 +201,9 @@ class TestS3BucketLocationConstraint(TestNeofsS3Base):
     @allure.title("Test S3: location constraint satisfiability")
     def test_s3_location_constraint_satisfiability(self):
         bucket_name = str(uuid.uuid4())
-        s3_gw_version = parse_version(self.neofs_env.get_binary_version(self.neofs_env.neofs_s3_gw_path))
-        if s3_gw_version <= parse_version("0.46.0"):
-            error_pattern = r".*(We encountered an internal error|Http status code: 500).*"
-        else:
-            error_pattern = (
-                r".*(InvalidLocationConstraint|The specified location constraint is not valid|Http status code: 409).*"
-            )
+        error_pattern = (
+            r".*(InvalidLocationConstraint|The specified location constraint is not valid|Http status code: 409).*"
+        )
         with allure.step("Try to create a bucket with a placement policy the cluster cannot satisfy"):
             with pytest.raises(Exception, match=error_pattern):
                 s3_bucket.create_bucket_s3(
