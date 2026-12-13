@@ -182,8 +182,8 @@ class TestUnpaidContainer:
                 read_object(neofs_env, wallet, cid, oid, path)
 
         with allure.step("The funded container is charged and still accepts objects"):
+            _wait_until_balance_drops(neofs_env, rich, rich_balance)
             _wait_until_paid(neofs_env, rich_cid)
-            assert get_neofs_balance(neofs_env, neofs_env.neofs_cli(rich.cli_config), rich) < rich_balance
             read_object(neofs_env, rich, rich_cid, rich_objects[0][0], rich_objects[0][1])
             extra = generate_file(OBJECT_SIZE)
             extra_oid = put_object(
