@@ -97,16 +97,16 @@ def _wait_until_object_removed(neofs_env: NeoFSEnv, wallet: NodeWallet, cid: str
         )
 
 
-@allure.step("Wait until the object is GC-marked on the node that stored it")
+@allure.step("Wait until the object is GC-marked or removed on the node that stored it")
 @wait_for_success(60, 2)
-def _wait_until_gc_marked(neofs_env: NeoFSEnv, node, cid: str, oid: str) -> None:
+def _wait_until_gc_marked_or_removed(neofs_env: NeoFSEnv, node, cid: str, oid: str) -> None:
     response = neofs_env.neofs_cli(node.cli_config).control.object_status(
         address=node.wallet.address,
         endpoint=node.control_endpoint,
         object=f"{cid}/{oid}",
         wallet=node.wallet.path,
     )
-    assert "GC MARKED" in response.stdout, response.stdout
+    assert "GC MARKED" in response.stdout or "<empty response>" in response.stdout, response.stdout
 
 
 @allure.step("Wait until the wallet balance decreases")
@@ -272,7 +272,7 @@ class TestUnpaidContainer:
             for oid, _ in objects:
                 _wait_until_object_removed(neofs_env, wallet, cid, oid)
                 for node in holders[oid]:
-                    _wait_until_gc_marked(neofs_env, node, cid, oid)
+                    _wait_until_gc_marked_or_removed(neofs_env, node, cid, oid)
             assert cid in list_containers(wallet.path, neofs_env.shell, neofs_env.sn_rpc)
             _wait_until_puts_rejected(neofs_env, wallet, cid, unpaid_since)
 
