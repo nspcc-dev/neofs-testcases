@@ -115,7 +115,8 @@ class TestNetworkConfigChange(TestNeofsBase):
             )
             original_key_value_pairs = {}
             for key, value in CONFIG_KEYS_MAPPING.items():
-                original_key_value_pairs[key] = net_info[value]
+                if value in net_info:
+                    original_key_value_pairs[key] = net_info[value]
 
         yield
 
