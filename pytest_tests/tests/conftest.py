@@ -58,6 +58,7 @@ def get_or_create_neofs_env(
     disable_post_initial_queue=False,
     object_batch_size=None,
     sn_with_tls_index=None,
+    secret_sharing_ir_indices=None,
 ):
     NeoFSEnv.cleanup_unused_ports()
     if request.config.getoption("--load-env"):
@@ -81,6 +82,7 @@ def get_or_create_neofs_env(
             disable_post_initial_queue=disable_post_initial_queue,
             object_batch_size=object_batch_size,
             sn_with_tls_index=sn_with_tls_index,
+            secret_sharing_ir_indices=secret_sharing_ir_indices,
         )
     return neofs_env
 
