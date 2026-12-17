@@ -109,6 +109,14 @@ One of the storage nodes serves TLS, so its certificate has to be trusted by cli
 adding it to the keychain, therefore the first local run asks for your password. It happens only once,
 all the following runs reuse the same certificate.
 
+NeoFS `fstree` shards require a case-sensitive filesystem. On macOS, where the default volume is
+case-insensitive APFS, mount a `Case-sensitive APFS` volume and point `TEST_ASSETS_DIR` at it so
+per-run directories (including shard data) are created there instead of the repository root:
+
+```shell
+TEST_ASSETS_DIR=/Volumes/neofs-test-assets pytest -s pytest_tests/tests/object/test_object_api.py
+```
+
 If for debug purposes it is needed to provide a custom config for S3 GW, REST GW, Storage Nodes, Inner Ring Nodes or Main Chain nodes,
 it can be done via following env vars:
 ```

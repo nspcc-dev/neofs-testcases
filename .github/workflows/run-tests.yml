@@ -28,7 +28,7 @@ permissions:
 jobs:
   run_pr_tests:
     if: ${{ github.event_name == 'pull_request' }}
-    uses: nspcc-dev/neofs-testcases/.github/workflows/system-tests.yml@master
+    uses: ./.github/workflows/system-tests.yml
     with:
       neofs_store_objects_cid: ${{ vars.TEST_RESULTS_CID }}
       neofs_pr_expiration_period: ${{ vars.PR_EXPIRATION_PERIOD }}
@@ -38,14 +38,16 @@ jobs:
       neofs_testcases_commit: ${{ inputs.neofs_testcases_ref }}
       tests_parallel_level: 4
       os: >
-        [{"runner": "ubuntu-latest", "binary": "linux-amd64"}]
+        [{"runner": "ubuntu-latest", "binary": "linux-amd64"},
+        {"runner": "macos-latest", "binary": "darwin-arm64", "shard": 0},
+        {"runner": "macos-latest", "binary": "darwin-arm64", "shard": 1}]
     secrets:
       TEST_RESULTS_WALLET: ${{ secrets.TEST_RESULTS_WALLET }}
       TEST_RESULTS_PASSWORD: ${{ secrets.TEST_RESULTS_PASSWORD }}
 
   run_system_tests:
     if: ${{ github.event_name != 'pull_request' }}
-    uses: nspcc-dev/neofs-testcases/.github/workflows/system-tests.yml@master
+    uses: ./.github/workflows/system-tests.yml
     with:
       neofs_store_objects_cid: ${{ vars.TEST_RESULTS_CID }}
       neofs_pr_expiration_period: ${{ vars.PR_EXPIRATION_PERIOD }}

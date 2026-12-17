@@ -13,6 +13,7 @@ from helpers.common import (
     TEST_FILES_DIR,
     TEST_OBJECTS_DIR,
     get_assets_dir_path,
+    is_case_sensitive_dir,
 )
 from helpers.file_helper import generate_file
 from helpers.node_management import restart_storage_nodes
@@ -300,6 +301,17 @@ def temp_directory(request) -> str:
     with allure.step("Prepare tmp directory"):
         full_path = get_assets_dir_path()
         create_dir(full_path)
+        try:
+            case_sensitive = is_case_sensitive_dir(full_path)
+        except OSError as exc:
+            logger.warning("Failed to check case sensitivity of %s: %s", full_path, exc)
+        else:
+            if not case_sensitive:
+                logger.warning(
+                    "Test assets directory %s is on a case-insensitive filesystem; "
+                    "NeoFS fstree requires case-sensitive storage (set TEST_ASSETS_DIR to a case-sensitive volume)",
+                    full_path,
+                )
 
     yield full_path
 
