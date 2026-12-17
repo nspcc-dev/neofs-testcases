@@ -119,6 +119,17 @@ def _write_port_reservations(reservations: dict[int, int]) -> None:
 
 
 @contextmanager
+def _binary_downloads_lock():
+    with _binary_downloads_thread_lock:
+        with open(BINARY_DOWNLOADS_LOCK_FILE, "w") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_file, fcntl.LOCK_UN)
+
+
+@contextmanager
 def _ports_allocation_lock():
     with _thread_lock:
         with open(ALLOCATED_PORTS_LOCK_FILE, "a+") as lock_file:
@@ -195,7 +206,7 @@ class NeoFSEnv:
         default_lens_path = "./neofs-lancet" if os.path.isfile("./neofs-lancet") else "./neofs-lens"
         self.neofs_lens_path = os.getenv("NEOFS_LENS_BIN", default_lens_path)
         self.neo_go_path = os.getenv("NEO_GO_BIN", "./neo-go")
-        self.neofs_ir_path = os.getenv("NEOFS_IR_BIN", "./neofs-ir")
+        self.neofs_ir_path = self._default_ir_binary_path()
         self.neofs_node_path = os.getenv("NEOFS_NODE_BIN", "./neofs-node")
         self.neofs_s3_authmate_path = os.getenv("NEOFS_S3_AUTHMATE_BIN", "./neofs-s3-authmate")
         self.neofs_s3_gw_path = os.getenv("NEOFS_S3_GW_BIN", "./neofs-s3-gw")
@@ -514,6 +525,7 @@ class NeoFSEnv:
         chain_meta_data=True,
         sn_validator_url=None,
         allow_ec=True,
+        secret_sharing_ir_indices: Optional[set[int]] = None,
     ):
         for _ in range(count):
             new_ir_index = len(self.inner_ring_nodes)
@@ -523,6 +535,7 @@ class NeoFSEnv:
                 chain_meta_data=chain_meta_data,
                 sn_validator_url=sn_validator_url,
                 allow_ec=allow_ec,
+                secret_sharing=secret_sharing_ir_indices is not None and new_ir_index in secret_sharing_ir_indices,
             )
             new_inner_ring_node.generate_network_config()
             self.inner_ring_nodes.append(new_inner_ring_node)
@@ -934,47 +947,57 @@ class NeoFSEnv:
 
             logger.info(f"AWS CLI v{required_version} installed at {aws_binary}")
 
+    @staticmethod
+    def _default_ir_binary_path() -> str:
+        return os.getenv("NEOFS_IR_BIN", "./neofs-ir")
+
+    @classmethod
+    def _download_missing_binary(cls, binary_path: str, binary_name: str, neofs_env_config: dict) -> None:
+        if os.path.isfile(binary_path) or os.path.isdir(binary_path):
+            logger.debug(f"'{binary_path}' already exists, will not be downloaded")
+            return
+        neofs_binary_params = neofs_env_config["binaries"][binary_name]
+        allure_step_name = "Downloading "
+        allure_step_name += f" {neofs_binary_params['repo']}/"
+        allure_step_name += f"{neofs_binary_params['version']}/"
+        allure_step_name += f"{neofs_binary_params['file']}"
+        with allure.step(allure_step_name):
+            cls.download_binary(
+                neofs_binary_params["repo"],
+                neofs_binary_params["version"],
+                neofs_binary_params["file"],
+                binary_path,
+            )
+
+    @classmethod
+    def ensure_ir_binary(cls) -> str:
+        binary_path = cls._default_ir_binary_path()
+        with _binary_downloads_lock():
+            cls._download_missing_binary(binary_path, "neofs_ir", cls._generate_default_neofs_env_config())
+        return binary_path
+
     @allure.step("Download binaries")
     def download_binaries(self):
-        with _binary_downloads_thread_lock:
-            with open(BINARY_DOWNLOADS_LOCK_FILE, "w") as lock_file:
-                fcntl.flock(lock_file, fcntl.LOCK_EX)
-                try:
-                    logger.info("Going to download missing binaries and contracts, if needed")
-                    binaries = [
-                        (self.neofs_adm_path, "neofs_adm"),
-                        (self.neofs_cli_path, "neofs_cli"),
-                        (self.neofs_lens_path, "neofs_lancet"),
-                        (self.neo_go_path, "neo_go"),
-                        (self.neofs_ir_path, "neofs_ir"),
-                        (self.neofs_node_path, "neofs_node"),
-                        (self.neofs_s3_authmate_path, "neofs_s3_authmate"),
-                        (self.neofs_s3_gw_path, "neofs_s3_gw"),
-                        (self.neofs_rest_gw_path, "neofs_rest_gw"),
-                        (self.neofs_contract_dir, "neofs_contract"),
-                        (self.warp_path, "warp"),
-                    ]
+        with _binary_downloads_lock():
+            logger.info("Going to download missing binaries and contracts, if needed")
+            binaries = [
+                (self.neofs_adm_path, "neofs_adm"),
+                (self.neofs_cli_path, "neofs_cli"),
+                (self.neofs_lens_path, "neofs_lancet"),
+                (self.neo_go_path, "neo_go"),
+                (self.neofs_ir_path, "neofs_ir"),
+                (self.neofs_node_path, "neofs_node"),
+                (self.neofs_s3_authmate_path, "neofs_s3_authmate"),
+                (self.neofs_s3_gw_path, "neofs_s3_gw"),
+                (self.neofs_rest_gw_path, "neofs_rest_gw"),
+                (self.neofs_contract_dir, "neofs_contract"),
+                (self.warp_path, "warp"),
+            ]
 
-                    for binary_path, binary_name in binaries:
-                        if os.path.isfile(binary_path) or os.path.isdir(binary_path):
-                            logger.debug(f"'{binary_path}' already exists, will not be downloaded")
-                            continue
-                        neofs_binary_params = self.neofs_env_config["binaries"][binary_name]
-                        allure_step_name = "Downloading "
-                        allure_step_name += f" {neofs_binary_params['repo']}/"
-                        allure_step_name += f"{neofs_binary_params['version']}/"
-                        allure_step_name += f"{neofs_binary_params['file']}"
-                        with allure.step(allure_step_name):
-                            NeoFSEnv.download_binary(
-                                neofs_binary_params["repo"],
-                                neofs_binary_params["version"],
-                                neofs_binary_params["file"],
-                                binary_path,
-                            )
+            for binary_path, binary_name in binaries:
+                self._download_missing_binary(binary_path, binary_name, self.neofs_env_config)
 
-                    self.download_and_install_awscli()
-                finally:
-                    fcntl.flock(lock_file, fcntl.LOCK_UN)
+            self.download_and_install_awscli()
 
     def _is_binary_compatible(self, expected_platform: str = None, expected_arch: str = None) -> bool:
         if expected_platform is None or expected_arch is None:
@@ -1043,6 +1066,7 @@ class NeoFSEnv:
         disable_post_initial_queue=False,
         object_batch_size=None,
         sn_with_tls_index=None,
+        secret_sharing_ir_indices: Optional[set[int]] = None,
     ) -> "NeoFSEnv":
         if not neofs_env_config:
             neofs_env_config = cls._generate_default_neofs_env_config()
@@ -1060,6 +1084,7 @@ class NeoFSEnv:
                 chain_meta_data=chain_meta_data,
                 sn_validator_url=sn_validator_url,
                 allow_ec=allow_ec,
+                secret_sharing_ir_indices=secret_sharing_ir_indices,
             )
 
             if storage_nodes_count:
@@ -1437,6 +1462,7 @@ class InnerRing(ResurrectableProcess):
         chain_meta_data=True,
         sn_validator_url=None,
         allow_ec=True,
+        secret_sharing: bool = False,
     ):
         self.neofs_env = neofs_env
         self.ir_number = ir_number
@@ -1467,6 +1493,11 @@ class InnerRing(ResurrectableProcess):
         self.chain_metadata_rpc_port = NeoFSEnv.get_available_port()
         self.sn_validator_url = sn_validator_url
         self.allow_ec = allow_ec
+        self.secret_sharing = secret_sharing
+        self._with_main_chain = False
+        self._fschain_autodeploy = True
+        self._pub_keys_of_existing_ir_nodes = None
+        self._seed_node_addresses_of_existing_ir_nodes = None
         self.stdout = "Not initialized"
         self.stderr = "Not initialized"
         self.process = None
@@ -1518,6 +1549,10 @@ class InnerRing(ResurrectableProcess):
     ):
         if self.process is not None:
             raise RuntimeError("This inner ring node instance has already been started")
+        self._with_main_chain = with_main_chain
+        self._fschain_autodeploy = fschain_autodeploy
+        self._pub_keys_of_existing_ir_nodes = pub_keys_of_existing_ir_nodes
+        self._seed_node_addresses_of_existing_ir_nodes = seed_node_addresses_of_existing_ir_nodes
         logger.debug(f"Generating IR config at: {self.ir_node_config_path}")
         ir_config_template = "ir.yaml"
 
@@ -1566,12 +1601,52 @@ class InnerRing(ResurrectableProcess):
                 chain_metadata_rpc_port=self.chain_metadata_rpc_port,
                 sn_validator_url=self.sn_validator_url,
                 allow_ec=self.allow_ec,
+                secret_sharing=self.secret_sharing,
             )
         self._launch_process()
         logger.log(ENV, f"Launched Inner Ring Node:{self}")
         if wait_until_ready:
             logger.debug("Wait until IR is READY")
             self._wait_until_ready()
+
+    def stop(self, expect_graceful: bool = False) -> None:
+        with allure.step(f"Stop IR: {self.pid=}; {self.endpoint=}; {self.stderr=}"):
+            if self.process:
+                terminated_by_sigterm = terminate_process(self.process)
+                self.process = None
+                self.pid = None
+                if expect_graceful:
+                    assert terminated_by_sigterm, (
+                        "Inner Ring node was not stopped by SIGTERM within timeout; it had to be force-killed with SIGKILL"
+                    )
+            else:
+                raise RuntimeError("Inner Ring node has been already stopped")
+
+    @allure.step("Restart Inner Ring node")
+    def restart(
+        self,
+        secret_sharing: Optional[bool] = None,
+        wait_until_ready: bool = True,
+    ) -> None:
+        if (
+            secret_sharing is not None
+            and secret_sharing != self.secret_sharing
+            and os.getenv(f"IR{self.ir_number}_CONFIG_PATH")
+        ):
+            raise RuntimeError(
+                f"Cannot toggle secret_sharing on IR {self.ir_number} while IR{self.ir_number}_CONFIG_PATH is set"
+            )
+        if self.process is not None:
+            self.stop()
+        if secret_sharing is not None:
+            self.secret_sharing = secret_sharing
+        self.start(
+            wait_until_ready=wait_until_ready,
+            with_main_chain=self._with_main_chain,
+            pub_keys_of_existing_ir_nodes=self._pub_keys_of_existing_ir_nodes,
+            seed_node_addresses_of_existing_ir_nodes=self._seed_node_addresses_of_existing_ir_nodes,
+            fschain_autodeploy=self._fschain_autodeploy,
+        )
 
     def _launch_process(self):
         self.stdout = self.neofs_env._generate_temp_file(self.inner_ring_dir, prefix="ir_stdout")
