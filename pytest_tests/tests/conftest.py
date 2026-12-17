@@ -16,6 +16,7 @@ from helpers.common import (
 )
 from helpers.file_helper import generate_file
 from helpers.node_management import restart_storage_nodes
+from helpers.secret_sharing import ir_supports_secret_sharing
 from helpers.wallet_helpers import create_wallet
 from neofs_testlib.env.env import NeoFSEnv, NodeWallet
 from neofs_testlib.live_log import colorize_live_logs
@@ -227,6 +228,24 @@ def neofs_env_7_ir(temp_directory, artifacts_directory, request):
         with_s3_gw=False,
         with_rest_gw=False,
         sn_with_tls_index=0,
+    )
+    yield neofs_env
+    neofs_env.finalize(request)
+
+
+@pytest.fixture(scope="module")
+def neofs_env_7_ir_secret_sharing(temp_directory, artifacts_directory, request):
+    ir_path = NeoFSEnv.ensure_ir_binary()
+    if not ir_supports_secret_sharing(ir_path):
+        pytest.skip(f"neofs-ir at {ir_path} does not support secret_sharing configuration")
+
+    neofs_env = get_or_create_neofs_env(
+        request,
+        storage_nodes_count=0,
+        inner_ring_nodes_count=7,
+        with_s3_gw=False,
+        with_rest_gw=False,
+        secret_sharing_ir_indices={0, 1, 2, 3, 4, 5},
     )
     yield neofs_env
     neofs_env.finalize(request)
