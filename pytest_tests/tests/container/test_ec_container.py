@@ -16,6 +16,7 @@ from helpers.container import (
     wait_for_container_deletion,
 )
 from helpers.file_helper import generate_file, get_file_content, get_file_hash
+from helpers.json_transformers import get_ec_part_hashes, get_ec_part_info
 from helpers.neofs_verbs import (
     delete_object,
     get_object,
@@ -33,10 +34,7 @@ from helpers.node_management import (
 from neofs_testlib.env.env import NeoFSEnv, NodeWallet
 from tenacity import retry, stop_after_attempt, wait_fixed
 
-EC_PART_HASHES_ATTR = "__NEOFS__EC_PART_HASHES"
-EC_RULE_IDX_ATTR = "__NEOFS__EC_RULE_IDX"
-EC_PART_IDX_ATTR = "__NEOFS__EC_PART_IDX"
-_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_REMOVED_EC_ATTRS = ("__NEOFS__EC_PART_HASHES", "__NEOFS__EC_RULE_IDX", "__NEOFS__EC_PART_IDX")
 _EC_NODE_ADDR = r"Node \d+: [a-f0-9]+ (?:ONLINE|OFFLINE|MAINTENANCE) (\S+)"
 _EC_ONLINE_NODE_ADDR = r"Node \d+: [a-f0-9]+ ONLINE (\S+)"
 
@@ -958,23 +956,6 @@ def _build_ec_policy(ec_rules: list[tuple[int, int]], cbf: int = 1) -> str:
     return f"{rules} CBF {cbf}"
 
 
-def _object_attributes(head_info: dict) -> dict:
-    attrs = head_info["header"].get("attributes")
-    if isinstance(attrs, list):
-        return {attr["key"]: attr["value"] for attr in attrs}
-    return attrs or {}
-
-
-def _parse_ec_part_hashes(value: str) -> list[str]:
-    assert value, f"expected non-empty {EC_PART_HASHES_ATTR} attribute"
-    hashes = value.split(",")
-    for part_hash in hashes:
-        assert _SHA256_HEX_RE.fullmatch(part_hash), (
-            f"invalid sha256 hex in {EC_PART_HASHES_ATTR}: {part_hash!r} (full value: {value})"
-        )
-    return hashes
-
-
 def _payload_checksum_hex(head_info: dict) -> str:
     return base58.b58decode(head_info["header"]["payloadHash"]).hex()
 
@@ -992,6 +973,24 @@ def _expected_ec_part_hashes_count(ec_rules: list[tuple[int, int]]) -> int:
     return sum(data + parity for data, parity in ec_rules)
 
 
+def _validate_ec_parent_header(
+    oid: str,
+    head_info: dict,
+    hashes: list[str],
+    ec_rules: list[tuple[int, int]],
+    expected_hashes_count: int,
+) -> None:
+    assert get_ec_part_info(head_info) is None, (
+        f"EC parent {oid} must not have ecPartInfo, got: {head_info['header'].get('ecPartInfo')}"
+    )
+    attrs = head_info["header"]["attributes"]
+    removed_attrs = {key: attrs[key] for key in _REMOVED_EC_ATTRS if key in attrs}
+    assert not removed_attrs, f"EC parent {oid} must not have removed EC attributes, got: {removed_attrs}"
+    assert len(hashes) == expected_hashes_count, (
+        f"EC parent {oid}: expected {expected_hashes_count} hashes for rules {ec_rules}, got {len(hashes)}: {hashes}"
+    )
+
+
 def _collect_ec_parts_by_rule(wallet_path: str, cid: str, neofs_env: NeoFSEnv) -> dict[int, list[str]]:
     found_objects, _ = search_object(rpc_endpoint=neofs_env.sn_rpc, wallet=wallet_path, cid=cid, shell=neofs_env.shell)
     parts: dict[int, list[str]] = {}
@@ -1004,10 +1003,10 @@ def _collect_ec_parts_by_rule(wallet_path: str, cid: str, neofs_env: NeoFSEnv) -
             shell=neofs_env.shell,
             endpoint=neofs_env.sn_rpc,
         )
-        attrs = _object_attributes(head_info)
-        if EC_RULE_IDX_ATTR not in attrs:
+        part_info = get_ec_part_info(head_info)
+        if part_info is None:
             continue
-        rule_idx = int(attrs[EC_RULE_IDX_ATTR])
+        rule_idx, _ = part_info
         parts.setdefault(rule_idx, []).append(oid)
     return parts
 
@@ -1075,37 +1074,27 @@ def test_ec_parent_part_hashes(
                 shell=neofs_env.shell,
                 endpoint=neofs_env.sn_rpc,
             )
-            attrs = _object_attributes(head_info)
+            hashes = get_ec_part_hashes(head_info)
+            part_info = get_ec_part_info(head_info)
 
-            if EC_PART_HASHES_ATTR in attrs:
-                assert EC_RULE_IDX_ATTR not in attrs and EC_PART_IDX_ATTR not in attrs, (
-                    f"EC parent {oid} must not have part index attributes, got: {attrs}"
-                )
-                hashes = _parse_ec_part_hashes(attrs[EC_PART_HASHES_ATTR])
-                assert len(hashes) == expected_hashes_count, (
-                    f"EC parent {oid}: expected {expected_hashes_count} hashes for rules {ec_rules}, "
-                    f"got {len(hashes)}: {attrs[EC_PART_HASHES_ATTR]}"
-                )
+            if hashes is not None:
+                _validate_ec_parent_header(oid, head_info, hashes, ec_rules, expected_hashes_count)
                 parent_hashes[oid] = hashes
 
-            if EC_RULE_IDX_ATTR in attrs or EC_PART_IDX_ATTR in attrs:
-                assert EC_RULE_IDX_ATTR in attrs and EC_PART_IDX_ATTR in attrs, (
-                    f"EC part {oid} must have both {EC_RULE_IDX_ATTR} and {EC_PART_IDX_ATTR}, got: {attrs}"
-                )
-                assert EC_PART_HASHES_ATTR not in attrs, (
-                    f"EC part {oid} must not have {EC_PART_HASHES_ATTR}, got: {attrs}"
-                )
+            if part_info is not None:
+                assert hashes is None, f"EC part {oid} must not have ecPartHashes, got: {hashes}"
+                attrs = head_info["header"]["attributes"]
+                assert not attrs, f"EC part {oid} must have empty attributes, got: {attrs}"
                 split = head_info["header"].get("split") or {}
                 parent_oid = split.get("parent")
                 assert parent_oid, f"EC part {oid} is missing split parent id: {head_info['header']}"
-                rule_idx = int(attrs[EC_RULE_IDX_ATTR])
-                part_idx = int(attrs[EC_PART_IDX_ATTR])
+                rule_idx, part_idx = part_info
                 assert 0 <= rule_idx < len(ec_rules), (
-                    f"EC part {oid} has out-of-range {EC_RULE_IDX_ATTR}={rule_idx} for rules {ec_rules}"
+                    f"EC part {oid} has out-of-range ecPartInfo.ruleIndex={rule_idx} for rules {ec_rules}"
                 )
                 data_shards, parity_shards = ec_rules[rule_idx]
                 assert 0 <= part_idx < data_shards + parity_shards, (
-                    f"EC part {oid} has out-of-range {EC_PART_IDX_ATTR}={part_idx} for EC {data_shards}/{parity_shards}"
+                    f"EC part {oid} has out-of-range ecPartInfo.partIndex={part_idx} for EC {data_shards}/{parity_shards}"
                 )
                 ec_parts.append(
                     {
@@ -1117,14 +1106,14 @@ def test_ec_parent_part_hashes(
                     }
                 )
 
-        assert ec_parts, "expected at least one EC part with rule/part index attributes"
+        assert ec_parts, "expected at least one EC part with ecPartInfo"
 
         if object_size == "simple_object_size":
             assert main_oid in parent_hashes, (
-                f"simple EC parent {main_oid} must have {EC_PART_HASHES_ATTR}, parents found: {sorted(parent_hashes)}"
+                f"simple EC parent {main_oid} must have ecPartHashes, parents found: {sorted(parent_hashes)}"
             )
 
-    with allure.step("Verify every EC part checksum against parent __NEOFS__EC_PART_HASHES"):
+    with allure.step("Verify every EC part checksum against parent ecPartHashes"):
         matched: dict[str, set[int]] = {oid: set() for oid in parent_hashes}
 
         for part in ec_parts:
@@ -1140,15 +1129,11 @@ def test_ec_parent_part_hashes(
                 assert "header" in parent_head, (
                     f"EC part {part['id']} parent {parent_oid} HEAD returned no object header"
                 )
-                parent_attrs = _object_attributes(parent_head)
-                assert EC_PART_HASHES_ATTR in parent_attrs, (
-                    f"EC part {part['id']} parent {parent_oid} is missing {EC_PART_HASHES_ATTR}: {parent_attrs}"
+                hashes = get_ec_part_hashes(parent_head)
+                assert hashes is not None, (
+                    f"EC part {part['id']} parent {parent_oid} is missing ecPartHashes: {parent_head['header']}"
                 )
-                hashes = _parse_ec_part_hashes(parent_attrs[EC_PART_HASHES_ATTR])
-                assert len(hashes) == expected_hashes_count, (
-                    f"EC parent {parent_oid}: expected {expected_hashes_count} hashes for rules "
-                    f"{ec_rules}, got {len(hashes)}: {parent_attrs[EC_PART_HASHES_ATTR]}"
-                )
+                _validate_ec_parent_header(parent_oid, parent_head, hashes, ec_rules, expected_hashes_count)
                 parent_hashes[parent_oid] = hashes
                 matched[parent_oid] = set()
 
@@ -1157,7 +1142,7 @@ def test_ec_parent_part_hashes(
             assert part["payload_hash"] == expected_hash, (
                 f"EC part {part['id']} (rule={part['rule_idx']}, part={part['part_idx']}) "
                 f"payload checksum {part['payload_hash']} != parent {parent_oid} "
-                f"{EC_PART_HASHES_ATTR}[{hash_idx}]={expected_hash}"
+                f"ecPartHashes[{hash_idx}]={expected_hash}"
             )
 
             part_file = get_object(
@@ -1171,7 +1156,7 @@ def test_ec_parent_part_hashes(
             actual_payload_hash = get_file_hash(part_file)
             assert actual_payload_hash == expected_hash, (
                 f"EC part {part['id']} raw payload sha256 {actual_payload_hash} != "
-                f"parent {EC_PART_HASHES_ATTR}[{hash_idx}]={expected_hash}"
+                f"parent ecPartHashes[{hash_idx}]={expected_hash}"
             )
             matched[parent_oid].add(hash_idx)
 
