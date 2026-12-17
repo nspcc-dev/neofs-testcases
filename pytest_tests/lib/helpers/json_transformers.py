@@ -11,6 +11,10 @@ import base64
 
 import base58
 
+EC_RULE_IDX_FILTER = "$Object:ecPartInfo.ruleIndex"
+EC_PART_IDX_FILTER = "$Object:ecPartInfo.partIndex"
+_SHA256_BYTES_LEN = 32
+
 
 def decode_simple_header(data: dict) -> dict:
     """
@@ -20,7 +24,7 @@ def decode_simple_header(data: dict) -> dict:
         data = decode_common_fields(data)
 
         # Normalize object attributes
-        data["header"]["attributes"] = {attr["key"]: attr["value"] for attr in data["header"]["attributes"]}
+        data["header"]["attributes"] = {attr["key"]: attr["value"] for attr in (data["header"].get("attributes") or [])}
     except Exception as exc:
         raise ValueError(f"failed to decode JSON output: {exc}") from exc
 
@@ -144,3 +148,29 @@ def decode_common_fields(data: dict) -> dict:
     header["version"] = f"v{header['version']['major']}.{header['version']['minor']}"
 
     return data
+
+
+def get_ec_part_info(head_info: dict) -> tuple[int, int] | None:
+    """Return ``(rule_idx, part_idx)`` from ``header.ecPartInfo``, or ``None`` if absent."""
+    info = head_info["header"].get("ecPartInfo")
+    if info is None:
+        return None
+    assert isinstance(info, dict) and "ruleIndex" in info and "partIndex" in info, (
+        f"invalid ecPartInfo header field: {info!r}"
+    )
+    return int(info["ruleIndex"]), int(info["partIndex"])
+
+
+def get_ec_part_hashes(head_info: dict) -> list[str] | None:
+    """Return lowercase hex SHA-256 hashes from ``header.ecPartHashes``, or ``None`` if absent or empty."""
+    raw_hashes = head_info["header"].get("ecPartHashes")
+    if not raw_hashes:
+        return None
+    hashes: list[str] = []
+    for raw_hash in raw_hashes:
+        digest = base64.b64decode(raw_hash, validate=True)
+        assert len(digest) == _SHA256_BYTES_LEN, (
+            f"invalid sha256 digest length in ecPartHashes: {len(digest)} (raw: {raw_hash!r})"
+        )
+        hashes.append(digest.hex())
+    return hashes
