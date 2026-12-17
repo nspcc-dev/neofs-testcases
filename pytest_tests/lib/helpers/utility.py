@@ -1,13 +1,19 @@
 import hashlib
 import re
 import time
-from typing import Callable, Tuple
+from typing import TYPE_CHECKING, Callable, Tuple
 
 import allure
+import pytest
 from ecdsa import SigningKey
 from ecdsa.ellipticcurve import Point
 from ecdsa.rfc6979 import generate_k
 from helpers.common import STORAGE_GC_TIME
+
+if TYPE_CHECKING:
+    from neofs_testlib.env.env import NeoFSEnv
+
+DEFAULT_TOMBSTONE_LIFETIME = 604800  # 1 week in seconds
 
 
 def parse_time(value: str) -> int:
@@ -50,6 +56,13 @@ def parse_version(version):
         int(commits) if commits else 0,
         commit_hash or "",
     )
+
+
+def skip_without_tombstone_lifetime(neofs_env: "NeoFSEnv") -> None:
+    """Skip tests when neofs-node is v0.59.0 or older (0.59.0-N-g<sha> master builds run)."""
+    node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
+    if parse_version(node_version) <= parse_version("0.59.0"):
+        pytest.skip(f"global tombstone lifetime requires neofs-node newer than v0.59.0, got {node_version}")
 
 
 def placement_policy_from_container(container_info: str) -> str:
