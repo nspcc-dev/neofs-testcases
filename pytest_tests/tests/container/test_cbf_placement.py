@@ -14,7 +14,7 @@ from helpers.container import (
 from helpers.file_helper import generate_file, get_file_hash
 from helpers.neofs_verbs import get_object, put_object_to_random_node
 from helpers.node_management import netmap_endpoint_port, storage_node_by_port
-from helpers.utility import placement_policy_from_container
+from helpers.utility import parse_version, placement_policy_from_container
 from helpers.wellknown_acl import PUBLIC_ACL
 from neofs_env.neofs_env_test_base import TestNeofsBase
 from neofs_testlib.env.env import NeoFSEnv, NodeWallet
@@ -410,12 +410,36 @@ class TestFlexibleCBF(TestNeofsBase):
                 False,
                 "not enough nodes to SELECT from",
             ),
-            (f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT 65 FROM * AS X", True, "more than 64 nodes"),
-            (f"EC 2/1 IN X CBF {FLEXIBLE_CBF} SELECT 65 FROM * AS X", True, "more than 64 nodes"),
-            ("REP 1 IN X SELECT * FROM * AS X", False, r"SELECT \* with non-flexible CBF"),
-            ("REP 1 IN X SELECT * FROM * AS X", True, "zero count is allowed with flexible CBF only"),
-            ("REP 1 IN X CBF 2 SELECT * FROM * AS X", False, r"SELECT \* with non-flexible CBF"),
-            ("REP 1 IN X CBF 2 SELECT * FROM * AS X", True, "zero count is allowed with flexible CBF only"),
+            (
+                f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT 65 FROM * AS X",
+                True,
+                ("more than 64 nodes", "can't parse placement policy"),
+            ),
+            (
+                f"EC 2/1 IN X CBF {FLEXIBLE_CBF} SELECT 65 FROM * AS X",
+                True,
+                ("more than 64 nodes", "can't parse placement policy"),
+            ),
+            (
+                "REP 1 IN X SELECT * FROM * AS X",
+                False,
+                (r"SELECT \* with non-flexible CBF", "can't parse placement policy"),
+            ),
+            (
+                "REP 1 IN X SELECT * FROM * AS X",
+                True,
+                ("zero count is allowed with flexible CBF only", "can't parse placement policy"),
+            ),
+            (
+                "REP 1 IN X CBF 2 SELECT * FROM * AS X",
+                False,
+                (r"SELECT \* with non-flexible CBF", "can't parse placement policy"),
+            ),
+            (
+                "REP 1 IN X CBF 2 SELECT * FROM * AS X",
+                True,
+                ("zero count is allowed with flexible CBF only", "can't parse placement policy"),
+            ),
             (f"REP 1 IN X CBF {FLEXIBLE_CBF} SELECT 0 FROM * AS X", False, "can't parse placement policy"),
             (
                 f"REP 3 IN X CBF {FLEXIBLE_CBF} SELECT * FROM RU AS X FILTER Country EQ Russia AS RU",
@@ -454,8 +478,12 @@ class TestFlexibleCBF(TestNeofsBase):
         default_wallet: NodeWallet,
         placement_rule: str,
         force: bool,
-        expected_error: str,
+        expected_error: str | tuple[str, str],
     ):
+        if isinstance(expected_error, tuple):
+            legacy_error, new_error = expected_error
+            node_version = self.neofs_env.get_binary_version(self.neofs_env.neofs_node_path)
+            expected_error = new_error if parse_version(node_version) > parse_version("0.59.0") else legacy_error
         with allure.step(f"Verify invalid flexible CBF policy is rejected: {placement_rule}"):
             with pytest.raises(RuntimeError, match=expected_error):
                 create_container(
