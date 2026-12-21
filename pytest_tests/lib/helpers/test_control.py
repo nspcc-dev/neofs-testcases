@@ -3,7 +3,9 @@ from functools import wraps
 from time import sleep, time
 
 from _pytest.outcomes import Failed
-from pytest import fail
+from helpers.utility import parse_version
+from neofs_testlib.env.env import NeoFSEnv
+from pytest import fail, skip
 
 logger = logging.getLogger("NeoLogger")
 
@@ -78,3 +80,10 @@ def wait_for_success(max_wait_time: int = 60, interval: int = 1):
         return impl
 
     return wrapper
+
+
+def skip_without_tombstone_lifetime(neofs_env: NeoFSEnv) -> None:
+    """Skip tests when neofs-node is v0.59.0 or older (0.59.0-N-g<sha> master builds run)."""
+    node_version = neofs_env.get_binary_version(neofs_env.neofs_node_path)
+    if parse_version(node_version) <= parse_version("0.59.0"):
+        skip(f"global tombstone lifetime requires neofs-node newer than v0.59.0, got {node_version}")

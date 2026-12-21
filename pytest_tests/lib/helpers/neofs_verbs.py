@@ -32,6 +32,7 @@ CONFIG_KEYS_MAPPING = {
     "EigenTrustIterations": "number_of_eigentrust_iterations",
     "EigenTrustAlpha": "eigentrust_alpha",
     "WithdrawFee": "withdrawal_fee",
+    "TombstoneLifetime": "tombstone_lifetime",
 }
 
 
