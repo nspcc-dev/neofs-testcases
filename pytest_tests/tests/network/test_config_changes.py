@@ -1,13 +1,42 @@
+import re
 from typing import Optional, Union
 
 import allure
 import pytest
+from helpers.common import DEFAULT_TOMBSTONE_LIFETIME
 from helpers.neofs_verbs import CONFIG_KEYS_MAPPING, get_netmap_netinfo
+from helpers.test_control import skip_without_tombstone_lifetime
 from neofs_env.neofs_env_test_base import TestNeofsBase
 
 
 @allure.title("Network configuration changes via neofs-adm")
 class TestNetworkConfigChange(TestNeofsBase):
+    # Temporary migration-period check ensuring IR autodeploys contracts with the new
+    # TombstoneLifetime config key included. Remove after the migration is complete and
+    # a couple of subsequent IR and contract releases have passed.
+    @allure.title("Default TombstoneLifetime is set on IR-autodeployed FS chain")
+    def test_default_tombstone_lifetime(self):
+        skip_without_tombstone_lifetime(self.neofs_env)
+
+        with allure.step("Check default TombstoneLifetime via netmap netinfo"):
+            net_info = self.neofs_env.netmap_netinfo()
+            assert net_info.get("tombstone_lifetime") == DEFAULT_TOMBSTONE_LIFETIME
+
+        with allure.step("Check default TombstoneLifetime via neofs-adm fschain dump-config"):
+            ir_node = self.neofs_env.inner_ring_nodes[0]
+            dump_output = (
+                self.neofs_env.neofs_adm()
+                .fschain.dump_config(
+                    rpc_endpoint=f"http://{ir_node.endpoint}",
+                )
+                .stdout
+            )
+            assert re.search(
+                rf"^TombstoneLifetime:\s+{DEFAULT_TOMBSTONE_LIFETIME} \(int\)$",
+                dump_output,
+                re.MULTILINE,
+            ), f"Default TombstoneLifetime not found in dump-config output:\n{dump_output}"
+
     @pytest.mark.parametrize(
         "key, value",
         [
@@ -19,9 +48,12 @@ class TestNetworkConfigChange(TestNeofsBase):
             ("EigenTrustIterations", 8),
             ("EigenTrustAlpha", 0.2),
             ("WithdrawFee", 200000000),
+            ("TombstoneLifetime", 3600),
         ],
     )
     def test_config_update_single_value(self, key: str, value: Union[str, int, bool], clean_config: None):
+        if key == "TombstoneLifetime":
+            skip_without_tombstone_lifetime(self.neofs_env)
         allure.dynamic.title(f"Set '{key}' to '{value}'")
         self._set_and_verify_config_keys(**{key: value})
 
@@ -38,10 +70,13 @@ class TestNetworkConfigChange(TestNeofsBase):
         [
             ("MaxObjectSize", "VeryBigSize", int),
             ("BasicIncomeRate", False, int),
+            ("TombstoneLifetime", "NotAnInt", int),
         ],
     )
     @allure.title("Set network config key to invalid value")
     def test_config_set_invalid_value(self, key: str, value: Union[str, int, bool], expected_type: type):
+        if key == "TombstoneLifetime":
+            skip_without_tombstone_lifetime(self.neofs_env)
         with pytest.raises(
             RuntimeError,
             match=f"Error: invalid value for {key} key, expected {expected_type.__name__}, got '{str(value).lower()}'",

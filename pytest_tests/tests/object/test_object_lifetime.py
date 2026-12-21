@@ -1,25 +1,50 @@
 import logging
+import re
 
 import allure
 import pytest
 from helpers.chain_time import fs_chain_unix_time, rfc3339_utc, wait_until_chain_time_after
+from helpers.common import DEFAULT_TOMBSTONE_LIFETIME
 from helpers.complex_object_actions import get_object_holder_endpoint
 from helpers.container import DEFAULT_PLACEMENT_RULE, EC_3_1_PLACEMENT_RULE, create_container
 from helpers.file_helper import generate_file, get_file_hash
 from helpers.grpc_responses import OBJECT_NOT_FOUND
 from helpers.neofs_verbs import (
+    delete_object,
     get_object,
     get_object_from_random_node,
     head_object,
     put_object,
     put_object_to_random_node,
 )
+from helpers.test_control import skip_without_tombstone_lifetime
 from helpers.utility import wait_for_gc_pass_on_storage_nodes
 from neofs_env.neofs_env_test_base import TestNeofsBase
-from neofs_testlib.env.env import NodeWallet
+from neofs_testlib.env.env import NeoFSEnv, NodeWallet
 from pytest import FixtureRequest
 
 logger = logging.getLogger("NeoLogger")
+
+
+def _assert_tombstone_expiration(
+    head_stdout: str,
+    before_delete: int,
+    after_delete: int,
+    expected_lifetime: int,
+) -> int:
+    tolerance = 5  # seconds, to account for SN chain-time lag around delete
+    assert "__NEOFS__EXPIRATION_EPOCH" not in head_stdout, (
+        f"Unexpected expiration epoch attribute in tombstone header:\n{head_stdout}"
+    )
+    match = re.search(r"^ExpirationTime: (\S+) \((\d+)\)$", head_stdout, re.MULTILINE)
+    assert match, f"ExpirationTime missing from tombstone header:\n{head_stdout}"
+    exp_rfc3339, exp_unix_str = match.groups()
+    exp_unix = int(exp_unix_str)
+    assert exp_rfc3339 == rfc3339_utc(exp_unix)
+    low = before_delete + expected_lifetime - tolerance
+    high = after_delete + expected_lifetime + tolerance
+    assert low <= exp_unix <= high, f"Tombstone ExpirationTime {exp_unix} outside [{low}, {high}]"
+    return exp_unix
 
 
 class TestObjectApiLifetime(TestNeofsBase):
@@ -382,3 +407,71 @@ class TestObjectApiLifetime(TestNeofsBase):
 
         head = head_object(wallet.path, cid, oid, self.shell, endpoint, json_output=False)
         assert "ExpirationTime:" not in head.stdout
+
+    # Temporary migration-period check ensuring tombstones no longer expire under the old
+    # hardcoded 5-epoch lifetime. Remove after the migration is complete and a couple of
+    # subsequent IR and contract releases have passed.
+    @allure.title("Tombstone uses default time-based lifetime and survives past 5 epochs")
+    @pytest.mark.simple
+    def test_tombstone_default_lifetime(self, default_wallet: NodeWallet):
+        skip_without_tombstone_lifetime(self.neofs_env)
+
+        wallet = default_wallet
+        endpoint = self.neofs_env.sn_rpc
+        cid = create_container(wallet.path, self.shell, endpoint)
+        file_path = generate_file(self.neofs_env.get_object_size("simple_object_size"))
+        oid = put_object(wallet.path, file_path, cid, self.shell, endpoint)
+
+        before_delete = fs_chain_unix_time(self.neofs_env)
+        tombstone_oid = delete_object(wallet.path, cid, oid, self.shell, endpoint)
+        after_delete = fs_chain_unix_time(self.neofs_env)
+
+        with allure.step("Check tombstone header uses ExpirationTime with default lifetime"):
+            head = head_object(wallet.path, cid, tombstone_oid, self.shell, endpoint, json_output=False)
+            exp_unix = _assert_tombstone_expiration(
+                head.stdout,
+                before_delete,
+                after_delete,
+                DEFAULT_TOMBSTONE_LIFETIME,
+            )
+
+        with allure.step("Tick 6 epochs and wait for GC pass"):
+            self.tick_epochs_and_wait(6)
+            wait_for_gc_pass_on_storage_nodes()
+
+        with allure.step("Check tombstone is still present after 6 epochs"):
+            head_after = head_object(wallet.path, cid, tombstone_oid, self.shell, endpoint, json_output=False)
+            assert f"ExpirationTime: {rfc3339_utc(exp_unix)} ({exp_unix})" in head_after.stdout
+
+    @allure.title("Tombstone respects custom TombstoneLifetime and expires by time")
+    @pytest.mark.simple
+    def test_tombstone_custom_lifetime_and_expiration(self, default_wallet: NodeWallet, request: FixtureRequest):
+        skip_without_tombstone_lifetime(self.neofs_env)
+        neofs_env: NeoFSEnv = request.getfixturevalue("neofs_env_function_scope")
+
+        custom_lifetime = 20
+        neofs_env.set_network_config(TombstoneLifetime=custom_lifetime)
+
+        wallet = default_wallet
+        endpoint = neofs_env.sn_rpc
+        shell = neofs_env.shell
+        cid = create_container(wallet.path, shell, endpoint)
+        file_path = generate_file(neofs_env.get_object_size("simple_object_size"))
+        oid = put_object(wallet.path, file_path, cid, shell, endpoint)
+
+        before_delete = fs_chain_unix_time(neofs_env)
+        tombstone_oid = delete_object(wallet.path, cid, oid, shell, endpoint)
+        after_delete = fs_chain_unix_time(neofs_env)
+
+        with allure.step("Check tombstone header uses configured TombstoneLifetime"):
+            head = head_object(wallet.path, cid, tombstone_oid, shell, endpoint, json_output=False)
+            exp_unix = _assert_tombstone_expiration(head.stdout, before_delete, after_delete, custom_lifetime)
+
+        with allure.step(f"Wait until FS chain time passes {rfc3339_utc(exp_unix)}"):
+            wait_until_chain_time_after(neofs_env, exp_unix)
+
+        wait_for_gc_pass_on_storage_nodes()
+
+        with allure.step("Check expired tombstone is removed by GC"):
+            with pytest.raises(Exception, match=OBJECT_NOT_FOUND):
+                head_object(wallet.path, cid, tombstone_oid, shell, endpoint, json_output=False)

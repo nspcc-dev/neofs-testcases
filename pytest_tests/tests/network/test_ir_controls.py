@@ -5,7 +5,7 @@ import neofs_env.neofs_epoch as neofs_epoch
 import pytest
 from helpers.neofs_verbs import CONFIG_KEYS_MAPPING, get_netmap_netinfo
 from helpers.node_management import start_storage_nodes
-from helpers.test_control import wait_for_success
+from helpers.test_control import skip_without_tombstone_lifetime, wait_for_success
 from neofs_testlib.env.env import NeoFSEnv, StorageNode
 from neofs_testlib.utils import wallet as wallet_utils
 
@@ -94,10 +94,13 @@ def test_control_notary_request_new_epoch(neofs_env_4_ir_4_sn: NeoFSEnv):
         ("EigenTrustIterations", 8),
         ("EigenTrustAlpha", 0.2),
         ("WithdrawFee", 200000000),
+        ("TombstoneLifetime", 3600),
     ],
 )
 def test_control_notary_request_new_config_value(neofs_env_4_ir_4_sn: NeoFSEnv, key: str, value: Union[str, int, bool]):
     neofs_env = neofs_env_4_ir_4_sn
+    if key == "TombstoneLifetime":
+        skip_without_tombstone_lifetime(neofs_env)
 
     with allure.step("Create notary request to update config value"):
         ir_node = neofs_env.inner_ring_nodes[0]
