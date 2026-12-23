@@ -5,6 +5,7 @@ from helpers.container import search_container_by_name
 from helpers.file_helper import generate_file, split_file
 from helpers.neofs_verbs import delete_object, search_object
 from helpers.s3_helper import object_key_from_file_path, set_bucket_versioning
+from helpers.test_control import wait_for_success
 from s3 import s3_bucket, s3_object
 from s3.s3_base import TestNeofsS3Base
 
@@ -22,7 +23,16 @@ class TestUnfinishedObjectRemoval(TestNeofsS3Base):
     def test_unfinished_object_removal(self):
         with allure.step("Create s3 bucket"):
             bucket = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-1")
-            cid = search_container_by_name(self.wallet.path, bucket, shell=self.shell, endpoint=self.neofs_env.sn_rpc)
+
+            @wait_for_success(max_wait_time=5, interval=0.5)
+            def wait_for_container_cid() -> str:
+                found_cid = search_container_by_name(
+                    self.wallet.path, bucket, shell=self.shell, endpoint=self.neofs_env.sn_rpc
+                )
+                assert found_cid is not None, f"Container for bucket {bucket} not found"
+                return found_cid
+
+            cid = wait_for_container_cid()
             set_bucket_versioning(self.s3_client, bucket, s3_bucket.VersioningStatus.ENABLED)
             parts_count = 5
             file_name_large = generate_file(PART_SIZE * parts_count)  # 5Mb - min part

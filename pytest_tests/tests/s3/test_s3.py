@@ -22,6 +22,7 @@ from helpers.s3_helper import (
     parametrize_clients,
     set_bucket_versioning,
     try_to_get_objects_and_expect_error,
+    wait_for_buckets_in_list,
 )
 from s3 import s3_bucket, s3_object
 from s3.s3_base import TestNeofsS3Base
@@ -53,9 +54,7 @@ class TestS3(TestNeofsS3Base):
             bucket_2 = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-1")
 
         with allure.step("Check buckets are presented in the system"):
-            buckets = s3_bucket.list_buckets_s3(self.s3_client)
-            assert bucket_1 in buckets, f"Expected bucket {bucket_1} is in the list"
-            assert bucket_2 in buckets, f"Expected bucket {bucket_2} is in the list"
+            wait_for_buckets_in_list(self.s3_client, [bucket_1, bucket_2])
 
         with allure.step("Bucket must be empty"):
             for bucket in (bucket_1, bucket_2):

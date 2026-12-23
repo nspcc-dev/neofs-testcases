@@ -48,7 +48,7 @@ class expect_not_raises:
         return impl
 
 
-def wait_for_success(max_wait_time: int = 60, interval: int = 1):
+def wait_for_success(max_wait_time: int = 60, interval: float = 1):
     """
     Decorator to wait for some conditions/functions to pass successfully.
     This is useful if you don't know exact time when something should pass successfully and do not

@@ -17,6 +17,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from helpers.aws_cli_client import AwsCliClient, aws_binary_path
 from helpers.cli_helpers import _cmd_run, _configure_aws_cli
+from helpers.test_control import wait_for_success
 from neofs_env.neofs_env_test_base import NeofsEnvTestBase
 from neofs_testlib.env.env import NeoFSEnv, NodeWallet
 from neofs_testlib.utils.wallet import get_last_public_key_from_wallet
@@ -84,9 +85,14 @@ class TestNeofsS3Base(NeofsEnvTestBase):
         ) = init_s3_credentials(wallet, neofs_env, placement_policy=placement_policy)
 
         cli = neofs_env.neofs_cli(neofs_env.generate_cli_config(wallet))
-        result = cli.container.list(rpc_endpoint=neofs_env.sn_rpc, wallet=wallet.path)
-        containers_list = result.stdout.split()
-        assert cid in containers_list, f"Expected cid {cid} in {containers_list}"
+
+        @wait_for_success(max_wait_time=5, interval=0.5)
+        def wait_for_container_in_list() -> None:
+            result = cli.container.list(rpc_endpoint=neofs_env.sn_rpc, wallet=wallet.path)
+            containers_list = result.stdout.split()
+            assert cid in containers_list, f"Expected cid {cid} in {containers_list}"
+
+        wait_for_container_in_list()
 
         if "aws cli" in request.param:
             client = configure_cli_client(access_key_id, secret_access_key, f"https://{neofs_env.s3_gw.endpoint}")

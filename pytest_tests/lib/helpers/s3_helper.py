@@ -14,6 +14,7 @@ from botocore.exceptions import ClientError
 from dateutil.parser import parse
 from helpers.aws_cli_client import AwsCliClient
 from helpers.file_helper import generate_file_with_content, get_file_hash
+from helpers.test_control import wait_for_success
 from s3 import s3_bucket, s3_object
 
 logger = logging.getLogger("NeoLogger")
@@ -78,6 +79,14 @@ ACL_TO_PERMISSION_MAP_OBJECT = {
         "private": "FULL_CONTROL",
     },
 }
+
+
+@allure.step("Wait for buckets to appear in list")
+@wait_for_success(max_wait_time=5, interval=0.5)
+def wait_for_buckets_in_list(s3_client, expected_buckets: list[str]) -> None:
+    buckets = s3_bucket.list_buckets_s3(s3_client)
+    for bucket in expected_buckets:
+        assert bucket in buckets, f"Expected bucket {bucket} in buckets list {buckets}"
 
 
 @allure.step("Expected all objects are presented in the bucket")
@@ -382,6 +391,7 @@ def assert_s3_access_denied(call: Callable[[], object]) -> None:
         call()
 
 
+@wait_for_success(max_wait_time=5, interval=0.5)
 def assert_object_readable(client: Any, bucket: str, key: str, file_path: str) -> None:
     got_object = s3_object.get_object_s3(client, bucket, key)
     assert get_file_hash(got_object) == get_file_hash(file_path), f"Payload of {key} differs"
