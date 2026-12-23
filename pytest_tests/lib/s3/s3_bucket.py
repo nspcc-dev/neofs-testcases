@@ -6,6 +6,7 @@ from typing import Optional
 
 import allure
 from botocore.exceptions import ClientError
+from helpers.acl import wait_for_cache_expired
 from helpers.cli_helpers import log_command_execution
 
 logger = logging.getLogger("NeoLogger")
@@ -249,6 +250,7 @@ def put_bucket_policy(s3_client, bucket: str, policy: dict):
     try:
         response = s3_client.put_bucket_policy(**params)
         log_command_execution("S3 put_bucket_policy result", response)
+        wait_for_cache_expired()
         return response
     except ClientError as err:
         raise Exception(

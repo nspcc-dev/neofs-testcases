@@ -9,6 +9,7 @@ from helpers.s3_helper import (
     check_objects_in_bucket,
     object_key_from_file_path,
     set_bucket_versioning,
+    wait_for_buckets_in_list,
 )
 from helpers.utility import placement_policy_from_container
 from s3 import s3_bucket, s3_object
@@ -54,10 +55,7 @@ class TestS3GatePolicy(TestNeofsS3Base):
             set_bucket_versioning(self.s3_client, bucket_1, s3_bucket.VersioningStatus.ENABLED)
             bucket_2 = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-3")
             set_bucket_versioning(self.s3_client, bucket_2, s3_bucket.VersioningStatus.ENABLED)
-            list_buckets = s3_bucket.list_buckets_s3(self.s3_client)
-            assert bucket_1 in list_buckets and bucket_2 in list_buckets, (
-                f"Expected two buckets {bucket_1, bucket_2}, got {list_buckets}"
-            )
+            wait_for_buckets_in_list(self.s3_client, [bucket_1, bucket_2])
 
             # with allure.step("Check head buckets"):
             head_1 = s3_bucket.head_bucket(self.s3_client, bucket_1)
@@ -114,10 +112,7 @@ class TestS3GatePolicy(TestNeofsS3Base):
             set_bucket_versioning(self.s3_client, bucket_1, s3_bucket.VersioningStatus.ENABLED)
             bucket_2 = s3_bucket.create_bucket_s3(self.s3_client, bucket_configuration="rep-2")
             set_bucket_versioning(self.s3_client, bucket_2, s3_bucket.VersioningStatus.ENABLED)
-            list_buckets = s3_bucket.list_buckets_s3(self.s3_client)
-            assert bucket_1 in list_buckets and bucket_2 in list_buckets, (
-                f"Expected two buckets {bucket_1, bucket_2}, got {list_buckets}"
-            )
+            wait_for_buckets_in_list(self.s3_client, [bucket_1, bucket_2])
 
             head_1 = s3_bucket.head_bucket(self.s3_client, bucket_1)
             head_2 = s3_bucket.head_bucket(self.s3_client, bucket_2)
