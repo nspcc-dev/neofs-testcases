@@ -1,5 +1,6 @@
 import datetime
 import os
+import uuid
 from functools import lru_cache
 
 import yaml
@@ -79,4 +80,18 @@ with open(WALLET_CONFIG, "w") as file:
 @lru_cache(maxsize=1)
 def get_assets_dir_path() -> str:
     worker_id = os.getenv("PYTEST_XDIST_WORKER", "master")
-    return os.path.join(os.getcwd(), f"{TEST_RUN_DIR}-{worker_id}-{os.getpid()}")
+    assets_base_dir = os.getenv("TEST_ASSETS_DIR", "").strip()
+    base_dir = os.path.abspath(os.path.expanduser(assets_base_dir)) if assets_base_dir else os.getcwd()
+    return os.path.join(base_dir, f"{TEST_RUN_DIR}-{worker_id}-{os.getpid()}")
+
+
+def is_case_sensitive_dir(dir_path: str) -> bool:
+    token = uuid.uuid4().hex
+    probe_lower = os.path.join(dir_path, f".case-check-a-{token}")
+    probe_upper = os.path.join(dir_path, f".case-check-A-{token}")
+    with open(probe_lower, "x"):
+        pass
+    try:
+        return not os.path.exists(probe_upper)
+    finally:
+        os.remove(probe_lower)

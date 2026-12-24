@@ -361,6 +361,42 @@ jobs:
               echo "$(pwd)" >> $GITHUB_PATH
             working-directory: neofs-testcases
 
+          - name: Mount case-sensitive APFS volume for test assets
+            if: runner.os == 'macOS'
+            run: |
+              set -euo pipefail
+              IMAGE_PATH="${RUNNER_TEMP}/neofs-test-assets.sparseimage"
+              MOUNT_POINT="${RUNNER_TEMP}/neofs-test-assets"
+              mkdir -p "$MOUNT_POINT"
+              for attempt in 1 2 3; do
+                rm -f "$IMAGE_PATH"
+                if hdiutil create -type SPARSE -fs "Case-sensitive APFS" -size 20g -volname "neofs-test-assets" "$IMAGE_PATH"; then
+                  break
+                fi
+                if [ "$attempt" -eq 3 ]; then
+                  exit 1
+                fi
+                sleep 3
+              done
+              for attempt in 1 2 3; do
+                if hdiutil attach "$IMAGE_PATH" -mountpoint "$MOUNT_POINT" -nobrowse; then
+                  break
+                fi
+                if [ "$attempt" -eq 3 ]; then
+                  exit 1
+                fi
+                sleep 3
+              done
+              diskutil info "$MOUNT_POINT" | grep -E "File System Personality|Volume Free Space|Disk Size" || true
+              touch "${MOUNT_POINT}/.case_check_a"
+              if [ -e "${MOUNT_POINT}/.case_check_A" ]; then
+                rm -f "${MOUNT_POINT}/.case_check_a"
+                echo "Mounted volume at $MOUNT_POINT is not case-sensitive" >&2
+                exit 1
+              fi
+              rm -f "${MOUNT_POINT}/.case_check_a"
+              echo "TEST_ASSETS_DIR=${MOUNT_POINT}" >> "$GITHUB_ENV"
+
           - name: Run tests
             id: run_tests
             if: '!contains(toJson(matrix), ''"shard"'')'
@@ -490,6 +526,12 @@ jobs:
               state: ${{ steps.run_tests.outcome == 'success' && 'success' || 'failure' }}
               sha: ${{ github.event.pull_request.head.sha || github.sha }}
               target_url: ${{ env.REPORT_NEOFS_URL }}
+
+          - name: Detach case-sensitive APFS volume
+            if: always() && runner.os == 'macOS' && env.TEST_ASSETS_DIR != ''
+            run: |
+              hdiutil detach "$TEST_ASSETS_DIR" -force || true
+              rm -f "${RUNNER_TEMP}/neofs-test-assets.sparseimage"
 
     merge_allure:
       name: Merge Allure Results from sharded run
