@@ -130,3 +130,7 @@ sn_validator:
   enabled: true
   url: {{ sn_validator_url }}
 {% endif %}
+{% if secret_sharing %}
+secret_sharing:
+  enabled: true
+{% endif %}
