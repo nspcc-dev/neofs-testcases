@@ -13,7 +13,7 @@ from helpers.container import create_container
 from helpers.file_helper import get_file_hash
 from helpers.grpc_responses import OBJECT_ALREADY_REMOVED, OBJECT_IS_LOCKED, OBJECT_NOT_FOUND
 from helpers.neofs_verbs import delete_object, generate_and_put_object, get_object, lock_object
-from helpers.node_management import drop_object
+from helpers.node_management import drop_object, fstree_object_path
 from neofs_testlib.cli.neofs_lens.cli import NeofsLens
 from neofs_testlib.env.env import NeoFSEnv, NodeWallet, StorageNode
 
@@ -45,16 +45,8 @@ def _assert_regular_header(raw: str, cid: str, oid: str, size: int) -> None:
     assert int(_header_value(raw, "PayloadSize")) == size
 
 
-def _fstree_depth(fstree_path: str) -> int:
-    with open(os.path.join(fstree_path, ".fstree.json"), encoding="utf-8") as descriptor_file:
-        descriptor = json.load(descriptor_file)
-    return int(descriptor["depth"])
-
-
 def _object_file(fstree_path: str, cid: str, oid: str) -> str:
-    flat = f"{oid}.{cid}"
-    depth = _fstree_depth(fstree_path)
-    path = os.path.join(fstree_path, *list(flat[:depth]), flat[depth:])
+    path = fstree_object_path(fstree_path, cid, oid)
     assert os.path.isfile(path), f"Object file for {cid}/{oid} was not found at {path}"
     return path
 

@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import random
@@ -5,12 +6,13 @@ import re
 import shutil
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from typing import Optional
 
 import allure
 import neofs_env.neofs_epoch as neofs_epoch
-from helpers.common import FSCHAIN_BLOCK_TIME, NEOFS_CLI_EXEC
+from helpers.common import FSCHAIN_BLOCK_TIME, NEOFS_CLI_EXEC, TEST_FILES_DIR, get_assets_dir_path
 from helpers.utility import parse_time
 from neofs_testlib.cli import NeofsCli
 from neofs_testlib.env.env import NeoFSEnv, StorageNode
@@ -230,6 +232,19 @@ def delete_node_metadata(node: StorageNode) -> None:
     node.delete_metadata()
 
 
+def fstree_depth(fstree_path: str) -> int:
+    with open(os.path.join(fstree_path, ".fstree.json"), encoding="utf-8") as descriptor_file:
+        descriptor = json.load(descriptor_file)
+    return int(descriptor["depth"])
+
+
+def fstree_object_path(fstree_path: str, cid: str, oid: str) -> str:
+    """Return the fstree on-disk path for `<cid>/<oid>` using the shard's `.fstree.json` depth."""
+    flat = f"{oid}.{cid}"
+    depth = fstree_depth(fstree_path)
+    return os.path.join(fstree_path, *list(flat[:depth]), flat[depth:])
+
+
 def find_and_extract_lock_objects(node: StorageNode, neofs_env: NeoFSEnv) -> list[dict]:
     lock_objects = []
 
@@ -250,13 +265,13 @@ def find_and_extract_lock_objects(node: StorageNode, neofs_env: NeoFSEnv) -> lis
                 if len(parts) == 2:
                     cid, oid = parts[0], parts[1]
 
-                    temp_dir = "/tmp/lock_objects"
+                    temp_dir = os.path.join(get_assets_dir_path(), TEST_FILES_DIR)
                     os.makedirs(temp_dir, exist_ok=True)
-                    temp_path = os.path.join(temp_dir, f"lock_{oid}")
+                    temp_path = os.path.join(temp_dir, f"lock_{oid}_{uuid.uuid4()}")
 
                     neofs_env.neofs_lens().fstree.get(address, fstree_path, out=temp_path)
 
-                    fstree_file_path = os.path.join(fstree_path, cid, oid)
+                    fstree_file_path = fstree_object_path(fstree_path, cid, oid)
 
                     lock_objects.append(
                         {
@@ -295,10 +310,13 @@ def check_tombstone_objects_exist(nodes: list[StorageNode], neofs_env: NeoFSEnv)
 
 def restore_lock_objects(lock_objects: list[dict]) -> None:
     for lock_obj in lock_objects:
-        fstree_dir = os.path.dirname(lock_obj["fstree_file_path"])
-        os.makedirs(fstree_dir, exist_ok=True)
+        target = lock_obj["fstree_file_path"]
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if os.path.lexists(target):
+            # Unlink before copying so hard-linked combined fstree files are not truncated in place.
+            os.unlink(target)
 
-        shutil.copy2(lock_obj["temp_path"], lock_obj["fstree_file_path"])
+        shutil.copy2(lock_obj["temp_path"], target)
 
 
 def corrupt_fstree_structure(node: StorageNode, corruption_type: str = "random") -> None:

@@ -5,7 +5,7 @@ import neofs_env.neofs_epoch as neofs_epoch
 import pytest
 from helpers.common import SIMPLE_OBJECT_SIZE
 from helpers.container import create_container
-from helpers.grpc_responses import OBJECT_NOT_FOUND
+from helpers.grpc_responses import OBJECT_ALREADY_REMOVED, OBJECT_NOT_FOUND, error_matches_status
 from helpers.neofs_verbs import delete_object, get_object, lock_object
 from helpers.node_management import (
     check_tombstone_objects_exist,
@@ -202,6 +202,14 @@ class TestFailoverNodePart:
             stop_storage_nodes(self.neofs_env.storage_nodes)
             restore_lock_objects(all_lock_objects)
 
+        with allure.step("Verify restored LOCK objects are listed in fstree"):
+            fstree = self.neofs_env.neofs_lens().fstree
+            for lock_obj in all_lock_objects:
+                listed = {line.strip() for line in fstree.list(lock_obj["shard_path"]).stdout.splitlines()}
+                assert lock_obj["address"] in listed, (
+                    f"Restored LOCK object {lock_obj['address']} not found in fstree {lock_obj['shard_path']}"
+                )
+
         with allure.step("Metabase resync"):
             for node in self.neofs_env.storage_nodes:
                 for shard in node.shards:
@@ -225,6 +233,10 @@ class TestFailoverNodePart:
                         wallet_config=user_container.get_wallet_config_path(),
                     )
                 except Exception as e:
+                    if not (
+                        error_matches_status(e, OBJECT_ALREADY_REMOVED) or error_matches_status(e, OBJECT_NOT_FOUND)
+                    ):
+                        raise
                     logger.warning(
                         f"Failed to fetch object from node {node} after resync with inconsistent fstree: {e}"
                     )
