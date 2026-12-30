@@ -361,29 +361,17 @@ def get_put_object_request_header(
     object_type: object_types_pb2.ObjectType,
     test_payload: bytes,
     oid: str = None,
-    homo_hash: bool = True,
     creation_epoch=1,
     expiration_epoch="1000",
     payload_length: int | None = None,
 ) -> object_types_pb2.Header:
-    payload_checksum = refs_types_pb2.Checksum()
-    payload_checksum.type = refs_types_pb2.ChecksumType.SHA256
-    payload_checksum.sum = hashlib.sha256(test_payload).digest()
-
     header = object_types_pb2.Header()
     header.version.CopyFrom(version)
     header.container_id.CopyFrom(container_id)
     header.owner_id.CopyFrom(owner_id)
     header.creation_epoch = creation_epoch
     header.payload_length = len(test_payload) if payload_length is None else payload_length
-    header.payload_hash.CopyFrom(payload_checksum)
     header.object_type = object_type
-
-    if homo_hash:
-        homomorphic_checksum = refs_types_pb2.Checksum()
-        homomorphic_checksum.type = refs_types_pb2.ChecksumType.TZ
-        homomorphic_checksum.sum = TZHash.hash_data(test_payload)
-        header.homomorphic_hash.CopyFrom(homomorphic_checksum)
 
     if object_type == object_types_pb2.ObjectType.TOMBSTONE:
         associate_attribute = object_types_pb2.Header.Attribute()
@@ -458,7 +446,6 @@ def put_object(
             object_type,
             payload,
             oid,
-            homo_hash=homo_hash,
             creation_epoch=current_epoch,
             expiration_epoch=str(expiration),
             payload_length=payload_length,
@@ -466,6 +453,16 @@ def put_object(
 
         object_id = None
         if sign_header:
+            payload_checksum = refs_types_pb2.Checksum()
+            payload_checksum.type = refs_types_pb2.ChecksumType.SHA256
+            payload_checksum.sum = hashlib.sha256(payload).digest()
+
+            if homo_hash:
+              homomorphic_checksum = refs_types_pb2.Checksum()
+              homomorphic_checksum.type = refs_types_pb2.ChecksumType.TZ
+              homomorphic_checksum.sum = TZHash.hash_data(payload)
+              header.homomorphic_hash.CopyFrom(homomorphic_checksum)
+
             object_id = refs_types_pb2.ObjectID()
             object_id.value = hashlib.sha256(header.SerializeToString(deterministic=True)).digest()
 
